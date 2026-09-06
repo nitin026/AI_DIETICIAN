@@ -1,9 +1,9 @@
 # AI Dietitian
 
-Personalized Indian nutrition planning assistant powered by FastAPI, Streamlit, hosted or local LLMs, and RAG over ICMR-NIN dietary guidelines.
+Personalized Indian nutrition planning assistant powered by FastAPI, a dependency-free vanilla JavaScript frontend, hosted or local LLMs, and RAG over ICMR-NIN dietary guidelines.
 
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.111.0-009688)](https://fastapi.tiangolo.com/)
-[![Streamlit](https://img.shields.io/badge/Streamlit-1.35.0-ff4b4b)](https://streamlit.io/)
+[![Vanilla JS](https://img.shields.io/badge/Frontend-Vanilla%20JS-f7df1e)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://www.python.org/)
 [![RAG](https://img.shields.io/badge/RAG-FAISS%20%2B%20ICMR--NIN-orange)](https://www.nin.res.in/)
 
@@ -15,7 +15,7 @@ AI Dietitian helps users build a personalized nutrition plan from their health p
 
 The project is designed as a local-first prototype with clear API boundaries:
 
-- **Frontend:** Streamlit multi-step user interface
+- **Frontend:** Vanilla JavaScript ES modules (no framework, no build step), served as static files
 - **Backend:** FastAPI service with Pydantic request and response contracts
 - **LLM layer:** Groq, Gemini, HuggingFace, Ollama, or BioMistral through a unified service
 - **RAG layer:** FAISS vector store built from the ICMR-NIN dietary guidelines PDF
@@ -34,7 +34,7 @@ The project is designed as a local-first prototype with clear API boundaries:
 - Adherence tracking for meals, hydration, sleep, weight, mood, and digestion
 - Analytics dashboard with nutrient adequacy, adherence risk, and health score
 - Reminder storage API for meal, hydration, supplement, grocery, and adherence reminders
-- JSON and PDF export support from the Streamlit app
+- JSON and PDF export support from the web app
 
 ## Architecture
 
@@ -42,7 +42,7 @@ The project is designed as a local-first prototype with clear API boundaries:
 User
   |
   v
-Streamlit Frontend (localhost:8501)
+Static Frontend  -  vanilla JS/HTML/CSS (localhost:8501)
   |
   | REST API
   v
@@ -52,7 +52,7 @@ FastAPI Backend (localhost:8000)
   |-- RAG retriever: FAISS vector store over ICMR-NIN PDF
   |-- Agents: clinical analysis, meal planning, ingredients, grocery list
   |-- Personalization: feedback memory, adherence summary, analytics
-  |-- Storage: SQLite via SQLAlchemy
+  |-- Storage: SQLAlchemy (SQLite in dev, PostgreSQL in production)
   |
   v
 LLM Providers
@@ -78,13 +78,23 @@ AI_Nutrient_2/
 |   |-- utils/                     # Logging, validators, helper calculations
 |   `-- requirements.txt
 |-- frontend/
-|   `-- streamlit_app.py           # Multi-step Streamlit application
+|   |-- index.html                 # App shell (hero, sidebar, content mount)
+|   |-- assets/css/custom_theme.css
+|   `-- src/
+|       |-- main.js                # Orchestrator: sidebar nav + step rendering
+|       |-- api.js                 # fetch helpers, timeouts, toast error handling
+|       |-- state.js               # Shared in-memory app state
+|       |-- session.js             # Per-browser UUID identity (localStorage)
+|       |-- toast.js               # Non-blocking notifications (replaces alert)
+|       `-- steps/                 # step1-profile.js … step11-observability.js
 |-- data/
 |   |-- Dietary_Guidelines_ICMR_NIN.pdf
 |   |-- app_state.json             # Local application state
 |   `-- example_responses.json
+|-- alembic/                       # Database migrations (env.py + versions/)
+|-- alembic.ini
 |-- docs/
-|   `-- database_migration.sql     # Future database schema reference
+|   `-- database_migration.sql     # Legacy schema reference
 |-- rag/
 |   `-- vector_store/              # FAISS index files
 |-- logs/
@@ -181,10 +191,15 @@ http://localhost:8000/docs
 
 ### 7. Start the frontend
 
-Open a second terminal and run:
+The frontend is a plain HTML/CSS/JavaScript app that uses native ES modules -
+there is no Streamlit, no npm install, and no build step. It does need to be
+served over HTTP, though: opening `index.html` with `file://` will fail, because
+browsers block ES-module imports and `fetch` on the `file:` scheme.
+
+Open a second terminal at the project root and run any static web server:
 
 ```bash
-streamlit run frontend/streamlit_app.py
+python -m http.server 8501 --directory frontend
 ```
 
 Then open:
@@ -193,6 +208,26 @@ Then open:
 http://localhost:8501
 ```
 
+Equivalent alternatives, if you prefer:
+
+```bash
+npx serve frontend -l 8501          # Node
+php -S localhost:8501 -t frontend   # PHP
+```
+
+**Use `localhost`, not your LAN IP.** Microphone capture in the AI Coach step
+requires a *secure context* - `https://`, or `http://` on `localhost` /
+`127.0.0.1`. Served from `http://192.168.x.x:8501` the browser hides
+`navigator.mediaDevices` entirely; the app detects this, disables the mic button
+and explains why, but voice input will not work. To use voice from another
+device on your network, put the frontend behind HTTPS (Caddy, `mkcert`, or a
+tunnel such as `cloudflared` / `ngrok`).
+
+The backend must be running on port 8000 first - the frontend calls it directly
+at `http://localhost:8000` (`BASE_URL` in `frontend/src/api.js`). If you host the
+backend elsewhere, change that constant and add your frontend origin to the CORS
+allowlist in `backend/main.py`.
+
 ## API Endpoints
 
 | Method | Endpoint | Description |
@@ -200,7 +235,10 @@ http://localhost:8501
 | `GET` | `/` | API welcome response and disclaimer |
 | `GET` | `/health` | Service health and active model information |
 | `POST` | `/predict-nutrients` | Compute personalized nutrient targets |
-| `POST` | `/generate-meal-plan` | Generate a 7-day meal plan |
+| `POST` | `/generate-meal-plan` | Generate a 7-day meal plan (blocking) |
+| `POST` | `/generate-meal-plan/async` | Start generation in the background; returns `job_id` |
+| `GET` | `/generate-meal-plan/jobs/{job_id}` | Poll a background job; returns the plan when `status=completed` |
+| `DELETE` | `/generate-meal-plan/jobs/{job_id}` | Cancel a running generation job |
 | `POST` | `/validate-ingredients` | Validate pantry ingredients and suggest substitutions |
 | `POST` | `/generate-grocery-list` | Generate a weekly grocery list with estimated costs |
 | `POST` | `/chat` | Context-aware AI nutrition coach response |
@@ -236,11 +274,16 @@ http://localhost:8501
 | `TOP_K_RETRIEVAL` | `5` | Number of retrieved guideline chunks |
 | `LLM_TIMEOUT_SECONDS` | `120` | LLM request timeout |
 | `LLM_MAX_RETRIES` | `3` | Retry count for transient LLM failures |
-| `BACKEND_URL` | `http://localhost:8000` | Backend URL used by Streamlit |
+| `BACKEND_URL` | `http://localhost:8000` | Backend base URL (see also `BASE_URL` in `frontend/src/api.js`) |
+| `DATABASE_URL` | `sqlite:///./data/dietitian.db` | SQLite for dev; `postgresql+psycopg://…` for production |
+| `DB_POOL_SIZE` | `5` | PostgreSQL connection pool size (ignored on SQLite) |
+| `DB_MAX_OVERFLOW` | `10` | PostgreSQL overflow connections |
+| `DB_ECHO` | `false` | Log every SQL statement |
+| `MEAL_PLAN_CONCURRENCY` | `3` | Days generated in parallel. `7` = fastest, `1` = old sequential behaviour |
 
 Task-specific provider overrides are also supported through variables such as `MEAL_PLAN_LLM_PROVIDER`, `CHAT_LLM_PROVIDER`, and corresponding fallback variables such as `MEAL_PLAN_FALLBACK_LLM_PROVIDER`.
 
-## Streamlit Workflow
+## App Workflow
 
 1. **Health Profile:** Age, gender, height, weight, activity, occupation, medical conditions, medications, and addiction frequency.
 2. **Preferences and Pantry:** Diet type, regional cuisine, allergies, likes, dislikes, budget, cooking skill, and available pantry items.
@@ -253,7 +296,9 @@ Task-specific provider overrides are also supported through variables such as `M
 
 ## Data and Persistence
 
-The project currently stores runtime data in a SQLite database (`data/database.sqlite`) using SQLAlchemy. This preserves robust database contracts for:
+Runtime data is stored through SQLAlchemy. The default `DATABASE_URL` points at a
+local SQLite file (`data/dietitian.db`); set it to a PostgreSQL URL in production
+and nothing else changes. Tables cover:
 
 - profiles
 - chat messages
@@ -266,11 +311,11 @@ The project currently stores runtime data in a SQLite database (`data/database.s
 | Layer | Technology |
 |---|---|
 | Backend | FastAPI, Pydantic v2, Uvicorn |
-| Frontend | Streamlit, Plotly, FPDF2 |
+| Frontend | Vanilla JavaScript (ES modules), HTML, CSS, Plotly (CDN) |
 | LLM Providers | Groq, Gemini, HuggingFace Router, Ollama, BioMistral |
 | RAG | LangChain, SentenceTransformers, FAISS |
 | Data Processing | pandas, NumPy, pypdf |
-| Storage | SQLite via SQLAlchemy |
+| Storage | SQLAlchemy 2.x - SQLite (dev) / PostgreSQL (prod), Alembic migrations |
 | Logging | Loguru |
 
 
@@ -342,6 +387,159 @@ This keeps the project interview-safe because no paid communication API or real 
 
 The communication layer is intentionally provider-agnostic. The current `mock` provider stores messages locally for demo safety, but the architecture can be adapted to a real programmable communications provider by replacing the send/receive adapter while keeping the API contract, dashboard, observability, and patient workflows intact.
 
+## Database and Migrations
+
+### Choosing a backend
+
+Both backends are driven by a single environment variable. `backend/services/database.py`
+inspects the URL and configures the engine accordingly, so no code changes are needed.
+
+```env
+# Local development (default)
+DATABASE_URL=sqlite:///./data/dietitian.db
+
+# Production
+DATABASE_URL=postgresql+psycopg://dietitian:secret@localhost:5432/dietitian
+```
+
+`postgres://` URLs (Heroku, Render, Railway) are rewritten automatically, and the
+driver is pinned to `psycopg` 3 when installed, falling back to `psycopg2`.
+
+| | SQLite | PostgreSQL |
+|---|---|---|
+| `check_same_thread=False` | applied - required for FastAPI's threadpool | not applicable |
+| Pooling | single file handle, `StaticPool` for `:memory:` | `pool_pre_ping`, `pool_size`, `pool_recycle=1800` |
+| Concurrency | one writer at a time; WAL + `busy_timeout=30000` reduce lock errors | real MVCC, many concurrent writers |
+| Schema | `create_all()` on startup until Alembic takes over | Alembic only |
+
+Install the PostgreSQL driver in production (it is commented out in `requirements.txt`
+so local SQLite installs stay light):
+
+```bash
+pip install "psycopg[binary]==3.2.1"
+```
+
+### Alembic in five commands
+
+Alembic config lives at `alembic.ini`, with `alembic/env.py` importing the URL and
+metadata from the app itself - so migrations always target the same database the
+API does, and no credentials sit in version control.
+
+```bash
+# 1. Install (already in requirements.txt)
+pip install alembic
+
+# 2. Create the first migration from the existing models.
+#    --autogenerate diffs backend/models/db_models.py against the live database.
+alembic revision --autogenerate -m "initial schema"
+
+# 3. Read the generated file in alembic/versions/ before running it.
+#    Autogenerate is a first draft, not an oracle: it does not detect table or
+#    column renames (it emits drop + create, which loses data) and it ignores
+#    CHECK constraints and most server defaults.
+
+# 4. Apply it
+alembic upgrade head
+
+# 5. Roll back one revision if needed
+alembic downgrade -1
+```
+
+Useful extras:
+
+```bash
+alembic current                 # which revision is this database on?
+alembic history --verbose       # full revision graph
+alembic upgrade head --sql      # print SQL instead of executing (DBA review)
+alembic stamp head              # mark an already-correct schema as migrated
+```
+
+### Adopting Alembic on a database that already exists
+
+Your dev SQLite file already has tables from `create_all()`. Do not let Alembic
+try to create them again:
+
+```bash
+alembic revision --autogenerate -m "initial schema"
+alembic stamp head        # record the revision WITHOUT re-running it
+```
+
+From then on `init_db()` detects the `alembic_version` table and stops calling
+`create_all()`, so migrations are the single source of truth. On PostgreSQL,
+`create_all()` never runs at all - `alembic upgrade head` belongs in your deploy
+step, before the app starts:
+
+```bash
+alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000
+```
+
+### Day-to-day workflow
+
+1. Edit a model in `backend/models/db_models.py`.
+2. `alembic revision --autogenerate -m "add hba1c to profiles"`.
+3. Read the generated migration; fix renames by hand (`op.alter_column(..., new_column_name=...)`).
+4. `alembic upgrade head` locally, verify, then commit the migration alongside the model change.
+
+SQLite cannot `ALTER` most things, so `env.py` sets `render_as_batch=True`:
+Alembic rebuilds the table transparently. That is why migrations authored against
+SQLite still apply cleanly to PostgreSQL.
+
+## Sessions and User Identity
+
+There is no login. Instead, `frontend/src/session.js` mints a UUID on first load,
+stores it in `localStorage` under `aiDietitian.userId`, and `frontend/src/api.js`
+sends it with every request - in the JSON body as `user_id` and as an `X-User-Id`
+header for file uploads and GET reads. Two people using the same backend now get
+separate profiles, meal plans, adherence logs and chat history.
+
+The old shared `demo-user` default is gone: `backend/deps.py` rejects it (and
+other well-known placeholders) with a 422, so a stale client cannot quietly write
+into a single global bucket again.
+
+This is *identity*, not *authentication* - the client asserts who it is and the
+server believes it. That is the correct trade-off for an anonymous prototype and
+it fixes the actual data-corruption bug. When you need real accounts, replace the
+body of `current_user_id` in `backend/deps.py` with a signed-cookie or JWT lookup;
+no router signature changes.
+
+Handy during development:
+
+```js
+// Browser console
+localStorage.getItem('aiDietitian.userId');   // read your id
+localStorage.removeItem('aiDietitian.userId') // start a fresh "user"
+```
+
+Appending `?uid=<uuid>` to the frontend URL adopts an existing id - useful for
+moving a session to another device, or opening a specific user in the doctor
+dashboard.
+
+## Long-Running Meal-Plan Generation
+
+Generating seven days used to run strictly sequentially, so the endpoint could
+hold a connection open for minutes. Two changes fix that:
+
+1. **Parallel days.** `MealPlannerAgent.generate` now runs days in waves of
+   `MEAL_PLAN_CONCURRENCY` (default 3) through `asyncio.gather`. Waves rather
+   than one flat gather because each day is prompted with the dishes already
+   used - that is what keeps the week varied. Days inside a wave cannot see each
+   other; every wave sees all earlier ones. Set `MEAL_PLAN_CONCURRENCY=7` for a
+   single wave (fastest, slightly more repetition) or `1` to restore the old
+   behaviour. The semaphore doubles as rate-limit protection for Groq/Gemini
+   free tiers.
+2. **Background jobs.** `POST /generate-meal-plan/async` returns a `job_id`
+   immediately; the frontend polls `GET /generate-meal-plan/jobs/{job_id}` and
+   renders live progress ("Generating day 4 of 7"). The blocking
+   `POST /generate-meal-plan` still works for scripts and curl.
+
+The job store (`backend/services/job_service.py`) is an in-process dict of
+`asyncio.Task`s. That is deliberate: for one FastAPI process it is the right size,
+and it exposes the same submit/poll shape Celery would. **It does not survive a
+restart and does not work across `--workers > 1`** - a poll can land on a worker
+that never saw the job. Before scaling out, back the store with Redis or move to
+Celery/RQ/arq; only that one file changes. FastAPI's own `BackgroundTasks` is not
+an option here, since it gives you no handle to poll.
+
 ## Production Notes
 
 - Replace permissive CORS settings with explicit frontend origins before production deployment.
@@ -349,6 +547,10 @@ The communication layer is intentionally provider-agnostic. The current `mock` p
 - Add authentication and authorization before storing real user health data.
 - Review all medical and nutrition guidance with qualified professionals before public use.
 - Add automated tests for API contracts, nutrition calculations, and agent output validation.
+- Switch `DATABASE_URL` to PostgreSQL and run `alembic upgrade head` in the deploy step.
+- Serve the frontend over HTTPS so microphone capture works outside localhost.
+- Back the meal-plan job store with Redis (or Celery) before running more than one worker.
+- Replace the localStorage session id with signed sessions once accounts exist.
 
 
 ## Author

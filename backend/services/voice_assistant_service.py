@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from backend.deps import UNASSIGNED_USER_ID
 from backend.services.communication_service import classify_inbound_intent, receive_message, send_message
 from backend.services.language_service import detect_language, normalize_hinglish_to_english
 
@@ -53,7 +54,7 @@ def answer_for_intent(intent: str, risk_level: str, transcript: str) -> str:
 
 
 def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
-    user_id = payload.get("user_id", "demo-user")
+    user_id = payload.get("user_id", UNASSIGNED_USER_ID)
     transcript = (payload.get("transcript") or payload.get("message") or "").strip()
     if not transcript:
         raise ValueError("Transcript is required.")

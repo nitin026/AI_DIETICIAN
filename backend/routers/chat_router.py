@@ -28,6 +28,8 @@ from backend.services.language_service import (
 )
 from backend.services.personalization_service import build_preference_memory
 from backend.services.storage_service import storage
+from backend.services.quality_control_service import critique_chat_response
+from backend.prompts.critic_prompts import build_chat_regeneration_prompt
 
 router = APIRouter()
 
@@ -321,19 +323,48 @@ async def _answer(request: ChatRequest) -> ChatResponse:
         prompt += "\n\nThe user asked in English. Please reply in English."
     task = "clinical" if _is_clinical_query(rag_message, user_context) else "chat"
 
-    try:
-        answer = await llm_service.generate(prompt, system=CHAT_SYSTEM, task=task)
-    except Exception as exc:
-        if task == "clinical":
-            logger.warning("Clinical LLM failed ({}); falling back to chat model.", exc)
-            try:
-                answer = await llm_service.generate(prompt, system=CHAT_SYSTEM, task="chat")
-            except Exception:
-                logger.exception("Chat fallback failed")
-                answer = ""
-        else:
-            logger.exception("Chat LLM failed")
-            answer = ""
+    answer = ""
+    best_answer = ""
+    best_score = -1.0
+    
+    current_prompt = prompt
+    for attempt in range(3):
+        try:
+            generated_answer = await llm_service.generate(current_prompt, system=CHAT_SYSTEM, task=task)
+        except Exception as exc:
+            if task == "clinical":
+                logger.warning(f"Clinical LLM failed ({exc}); falling back to chat model.")
+                try:
+                    generated_answer = await llm_service.generate(current_prompt, system=CHAT_SYSTEM, task="chat")
+                except Exception:
+                    logger.exception("Chat fallback failed")
+                    generated_answer = ""
+            else:
+                logger.exception("Chat LLM failed")
+                generated_answer = ""
+                
+        if not generated_answer:
+            break
+            
+        critique = await critique_chat_response(generated_answer, ehr_context)
+        if critique.score > best_score:
+            best_score = critique.score
+            best_answer = generated_answer
+            
+        if critique.score >= 8.0:
+            best_answer = generated_answer
+            break
+            
+        if attempt == 2:
+            break
+            
+        current_prompt = build_chat_regeneration_prompt(
+            original_prompt=current_prompt,
+            missing=critique.missing_requirements,
+            edits=critique.suggested_edits
+        )
+        
+    answer = best_answer
     if not answer:
         answer = (
             "I could not reach the AI model, so here is a safe baseline: keep meals balanced "

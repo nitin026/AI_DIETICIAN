@@ -6,6 +6,7 @@ from typing import Any
 
 from sqlalchemy import select
 
+from backend.deps import UNASSIGNED_USER_ID
 from backend.models.db_models import AdherenceLog, ChatMessage, CommunicationMessage, MealFeedback, Profile, Reminder
 from backend.services.database import SessionLocal
 
@@ -113,14 +114,14 @@ class SqlStorage:
         if model is ChatMessage:
             return ChatMessage(
                 id=record.get("id"),
-                user_id=record.get("user_id", "demo-user"),
+                user_id=record.get("user_id", UNASSIGNED_USER_ID),
                 role=record.get("role", "user"),
                 content=record.get("content", ""),
             )
         if model is MealFeedback:
             return MealFeedback(
                 id=record.get("id"),
-                user_id=record.get("user_id", "demo-user"),
+                user_id=record.get("user_id", UNASSIGNED_USER_ID),
                 date=record.get("date"),
                 day=record.get("day"),
                 meal_type=record.get("meal_type"),
@@ -138,7 +139,7 @@ class SqlStorage:
         if model is AdherenceLog:
             return AdherenceLog(
                 id=record.get("id"),
-                user_id=record.get("user_id", "demo-user"),
+                user_id=record.get("user_id", UNASSIGNED_USER_ID),
                 date=str(record.get("date", "")),
                 meal_type=record.get("meal_type", ""),
                 meal_name=record.get("meal_name", ""),
@@ -159,7 +160,7 @@ class SqlStorage:
         if model is Reminder:
             return Reminder(
                 id=record.get("id"),
-                user_id=record.get("user_id", "demo-user"),
+                user_id=record.get("user_id", UNASSIGNED_USER_ID),
                 reminder_type=record.get("reminder_type"),
                 title=record.get("title", ""),
                 time=record.get("time") or record.get("schedule"),
@@ -173,7 +174,7 @@ class SqlStorage:
         if model is CommunicationMessage:
             return CommunicationMessage(
                 id=record.get("id"),
-                user_id=record.get("user_id", "demo-user"),
+                user_id=record.get("user_id", UNASSIGNED_USER_ID),
                 channel=record.get("channel", "sms"),
                 direction=record.get("direction", "outbound"),
                 message_type=record.get("message_type", "freeform"),

@@ -123,9 +123,13 @@ async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse
 # â”€â”€ Health check â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 @app.get("/health", tags=["System"])
 async def health_check() -> dict:
+    from backend.services.database import healthcheck as db_healthcheck
+
     meal_provider, meal_model = get_task_model("meal_plan")
+    db_status = db_healthcheck()
     return {
-        "status": "healthy",
+        "status": "healthy" if db_status["database"] == "ok" else "degraded",
+        "database": db_status,
         "model": settings.active_model_name,
         "provider": settings.llm_provider,
         "meal_planning_provider": meal_provider,
@@ -150,9 +154,9 @@ async def root() -> dict:
 async def startup_event() -> None:
     logger.info("Starting AI Dietitian API â€¦")
     try:
-        from backend.services.database import init_db
+        from backend.services.database import healthcheck, init_db
         init_db()
-        logger.info("SQLite database initialized âœ“")
+        logger.info("Database initialized ({})", healthcheck()["backend"])
     except Exception as exc:
         logger.warning("Database initialization failed: {}", exc)
 

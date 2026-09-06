@@ -1,5 +1,5 @@
 // src/steps/step6-chat.js
-import { postJSON, postFile, escapeHtml } from '../api.js';
+import { postJSON, postFile, escapeHtml, toast } from '../api.js';
 import { state } from '../state.js';
 
 const QUICK_PROMPTS = [
@@ -138,50 +138,249 @@ export function renderChat(root) {
     if (e.key === 'Enter') sendMessage();
   });
 
-  // Voice recording
-  voiceBtn.addEventListener('click', async () => {
-    if (!isRecording) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        mediaRecorder = new MediaRecorder(stream);
-        audioChunks = [];
+  /* ── Voice input ──────────────────────────────────────────────────────────
+   * Both the Web Speech API and getUserMedia require a **secure context**:
+   * https://, or http:// on localhost / 127.0.0.1. Served over plain HTTP from
+   * a LAN address (http://192.168.1.5:8501) `navigator.mediaDevices` is simply
+   * `undefined`, and the previous code died with
+   * "Cannot read properties of undefined (reading 'getUserMedia')".
+   * We detect all of that up front and degrade gracefully instead.
+   */
 
-        mediaRecorder.ondataavailable = (event) => {
-          audioChunks.push(event.data);
-        };
+  let recognition = null;
+  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition;
 
-        mediaRecorder.onstop = async () => {
-          const audioBlob = new Blob(audioChunks, { type: 'audio/wav' });
-          voiceBtn.textContent = '🎙️';
-          voiceBtn.classList.remove('btn-danger');
-          
-          // Call voice transcription
-          chatInput.placeholder = 'Transcribing voice...';
-          const file = new File([audioBlob], 'voice.wav', { type: 'audio/wav' });
-          try {
-            const resp = await postFile('/api/voice/transcribe', file);
-            if (resp && resp.transcript) {
-              chatInput.value = resp.transcript;
-            }
-          } catch (err) {
-            console.error('Transcription failed:', err);
-          } finally {
-            chatInput.placeholder = 'Ask your coach anything...';
-          }
-        };
+  function detectVoiceSupport() {
+    const origin = window.location.origin || 'this address';
 
-        mediaRecorder.start();
-        isRecording = true;
-        voiceBtn.textContent = '⏹️';
-        voiceBtn.classList.add('btn-danger');
-      } catch (err) {
-        alert('Voice recording permission denied or not supported.');
-      }
-    } else {
-      mediaRecorder.stop();
-      isRecording = false;
+    if (!window.isSecureContext) {
+      return {
+        mode: 'none',
+        short: 'Microphone needs HTTPS',
+        reason:
+          `Voice input is blocked on insecure connections. You're on ${origin} — ` +
+          `open the app via http://localhost:8501 or serve it over https:// to use the mic. ` +
+          `You can still type your question.`,
+      };
     }
-  });
+
+    if (SpeechRecognitionCtor) return { mode: 'speech', short: '', reason: '' };
+
+    const hasGetUserMedia = !!(
+      navigator.mediaDevices && typeof navigator.mediaDevices.getUserMedia === 'function'
+    );
+
+    if (hasGetUserMedia && typeof window.MediaRecorder === 'function') {
+      return { mode: 'recorder', short: '', reason: '' };
+    }
+    if (hasGetUserMedia) {
+      return {
+        mode: 'none',
+        short: 'Recording unsupported',
+        reason: 'This browser can access the microphone but has no MediaRecorder support. Try Chrome, Edge or Firefox.',
+      };
+    }
+    return {
+      mode: 'none',
+      short: 'Microphone unavailable',
+      reason: 'This browser does not expose any microphone API. Try a recent Chrome, Edge, Firefox or Safari.',
+    };
+  }
+
+  const voiceSupport = detectVoiceSupport();
+
+  function markVoiceUnavailable(support) {
+    // Deliberately NOT using the `disabled` attribute: a disabled button fires
+    // no click event, so the user would get a dead control with no explanation.
+    voiceBtn.setAttribute('aria-disabled', 'true');
+    voiceBtn.classList.add('is-unavailable');
+    voiceBtn.title = support.reason;
+    voiceBtn.textContent = '🔇';
+    voiceBtn.style.opacity = '0.45';
+    voiceBtn.style.cursor = 'not-allowed';
+
+    // Persistent inline hint so the reason is visible without hovering.
+    const hint = document.createElement('div');
+    hint.id = 'voiceUnavailableHint';
+    hint.style.cssText =
+      'padding:0.4rem 1rem 0.6rem; font-size:0.78rem; color:var(--text-muted);' +
+      'display:flex; align-items:center; gap:0.4rem;';
+    hint.innerHTML =
+      `<span aria-hidden="true">🔇</span><span>${escapeHtml(support.short)} — ${escapeHtml(support.reason)}</span>`;
+    const inputBar = voiceBtn.closest('.chat-input-bar');
+    if (inputBar && inputBar.parentNode) inputBar.parentNode.insertBefore(hint, inputBar);
+
+    voiceBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      toast.warning(support.reason, { title: support.short, dedupeKey: 'voice-unavailable' });
+    });
+  }
+
+  function resetVoiceButton() {
+    isRecording = false;
+    voiceBtn.textContent = '🎙️';
+    voiceBtn.classList.remove('btn-danger');
+    chatInput.placeholder = 'Ask your coach anything...';
+  }
+
+  function explainMicError(err) {
+    const name = err && err.name ? err.name : '';
+    if (name === 'NotAllowedError' || name === 'SecurityError') {
+      return 'Microphone permission was denied. Enable it for this site in your browser’s address-bar settings, then try again.';
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+      return 'No microphone was found on this device.';
+    }
+    if (name === 'NotReadableError' || name === 'TrackStartError') {
+      return 'Your microphone is already in use by another application.';
+    }
+    return `Could not start recording${name ? ` (${name})` : ''}. You can type your question instead.`;
+  }
+
+  /* ── Mode A: on-device Web Speech API ─────────────────────────── */
+  function startSpeechRecognition() {
+    recognition = new SpeechRecognitionCtor();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+
+    let lang = languageSelect.value || 'en-IN';
+    if (lang === 'hi' || lang === 'hinglish') lang = 'hi-IN';
+    recognition.lang = lang;
+
+    const initialValue = chatInput.value;
+    let finalTranscript = '';
+
+    recognition.onstart = () => {
+      isRecording = true;
+      voiceBtn.textContent = '⏹️';
+      voiceBtn.classList.add('btn-danger');
+      chatInput.placeholder = 'Listening…';
+    };
+
+    recognition.onresult = (event) => {
+      let interimTranscript = '';
+      for (let i = event.resultIndex; i < event.results.length; ++i) {
+        if (event.results[i].isFinal) finalTranscript += event.results[i][0].transcript;
+        else interimTranscript += event.results[i][0].transcript;
+      }
+      chatInput.value = initialValue + (initialValue ? ' ' : '') + finalTranscript + interimTranscript;
+    };
+
+    recognition.onerror = (event) => {
+      console.error('Speech recognition error:', event.error);
+      if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
+        toast.warning(
+          'Microphone permission was denied. Allow it for this site in your browser settings to use voice input.',
+          { title: 'Mic blocked', dedupeKey: 'mic-denied' }
+        );
+      } else if (event.error === 'no-speech') {
+        toast.info('Didn’t catch anything — try speaking again.', { dedupeKey: 'no-speech' });
+      } else if (event.error !== 'aborted') {
+        toast.warning(`Voice input stopped: ${event.error}`, { dedupeKey: 'mic-error' });
+      }
+      recognition = null;
+      resetVoiceButton();
+    };
+
+    recognition.onend = () => {
+      resetVoiceButton();
+      if (finalTranscript) {
+        chatInput.value = initialValue + (initialValue ? ' ' : '') + finalTranscript;
+      }
+      recognition = null;
+    };
+
+    recognition.start();
+  }
+
+  /* ── Mode B: MediaRecorder + backend transcription ────────────── */
+  async function startMediaRecording() {
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch (err) {
+      console.error('getUserMedia failed:', err);
+      toast.warning(explainMicError(err), { title: 'Microphone', dedupeKey: 'mic-denied' });
+      resetVoiceButton();
+      return;
+    }
+
+    // Let the browser pick a container it can actually produce.
+    const preferred = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4'];
+    const mimeType = preferred.find(
+      (t) => window.MediaRecorder.isTypeSupported && window.MediaRecorder.isTypeSupported(t)
+    );
+
+    mediaRecorder = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);
+    audioChunks = [];
+
+    mediaRecorder.ondataavailable = (event) => {
+      if (event.data && event.data.size > 0) audioChunks.push(event.data);
+    };
+
+    mediaRecorder.onstop = async () => {
+      // Always release the mic — otherwise the browser keeps the "recording"
+      // indicator lit and holds the device open.
+      stream.getTracks().forEach((track) => track.stop());
+      resetVoiceButton();
+
+      const type = mediaRecorder.mimeType || 'audio/webm';
+      const extension = type.includes('ogg') ? 'ogg' : type.includes('mp4') ? 'm4a' : 'webm';
+      const audioBlob = new Blob(audioChunks, { type });
+      if (audioBlob.size === 0) {
+        toast.info('No audio was captured — try holding the button a little longer.');
+        return;
+      }
+
+      chatInput.placeholder = 'Transcribing voice…';
+      const file = new File([audioBlob], `voice.${extension}`, { type });
+      const resp = await postFile('/api/voice/transcribe', file);
+      if (resp && resp.transcript) {
+        const initialValue = chatInput.value;
+        chatInput.value = initialValue + (initialValue ? ' ' : '') + resp.transcript;
+      } else if (resp) {
+        toast.info('The audio came back empty — try recording again.');
+      }
+      chatInput.placeholder = 'Ask your coach anything...';
+      mediaRecorder = null;
+    };
+
+    mediaRecorder.start();
+    isRecording = true;
+    voiceBtn.textContent = '⏹️';
+    voiceBtn.classList.add('btn-danger');
+    chatInput.placeholder = 'Recording… click again to stop';
+  }
+
+  function stopRecording() {
+    if (recognition) {
+      recognition.stop();
+    } else if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      mediaRecorder.stop();   // onstop resets the button and frees the stream
+      return;
+    }
+    resetVoiceButton();
+  }
+
+  if (voiceSupport.mode === 'none') {
+    markVoiceUnavailable(voiceSupport);
+  } else {
+    voiceBtn.title = voiceSupport.mode === 'speech'
+      ? 'Click to dictate your question'
+      : 'Click to record; audio is transcribed on the server';
+
+    voiceBtn.addEventListener('click', async () => {
+      if (isRecording) { stopRecording(); return; }
+      try {
+        if (voiceSupport.mode === 'speech') startSpeechRecognition();
+        else await startMediaRecording();
+      } catch (err) {
+        console.error('Voice input failed to start:', err);
+        toast.warning(explainMicError(err), { title: 'Microphone', dedupeKey: 'mic-error' });
+        resetVoiceButton();
+      }
+    });
+  }
 
   function renderHistory() {
     messagesDiv.innerHTML = '';
@@ -249,8 +448,8 @@ export function renderChat(root) {
         user_id: state.userId,
         message: finalQueryText || 'Describe the attached file.',
         preferred_language: languageSelect.value || null,
-        health_profile: state.healthProfile,
-        preference_profile: state.preferenceProfile,
+        health_profile: state.healthProfile && Object.keys(state.healthProfile).length > 0 ? state.healthProfile : null,
+        preference_profile: state.preferenceProfile && Object.keys(state.preferenceProfile).length > 0 ? state.preferenceProfile : null,
         daily_targets: state.nutrientResponse?.daily_targets || null,
         meal_plan: state.mealPlanResponse || null,
         grocery_list: state.groceryResponse || null

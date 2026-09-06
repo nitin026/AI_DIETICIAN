@@ -71,7 +71,9 @@ def _discover_user_ids() -> list[str]:
             user_id = item.get("user_id")
             if user_id:
                 ids.add(user_id)
-    return sorted(ids) or ["demo-user"]
+    # Empty means "no patients have recorded anything yet" — inventing a
+    # "demo-user" row here made the dashboard look populated when it was not.
+    return sorted(ids)
 
 
 def _patient_risk_level(high_risk: list[dict], medium_risk: list[dict], skipped: list[dict], summary: dict[str, Any]) -> str:

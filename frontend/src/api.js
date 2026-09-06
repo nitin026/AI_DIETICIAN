@@ -1,151 +1,233 @@
 /**
  * API helper utilities for AI Dietitian frontend.
  * Backend: http://localhost:8000
+ *
+ * Every request carries the browser's anonymous session id as an `X-User-Id`
+ * header (see session.js). Failures surface as non-blocking toasts instead of
+ * native alert() popups.
  */
+
+import { toast } from './toast.js';
+import { getUserId } from './session.js';
 
 const BASE_URL = 'http://localhost:8000';
 
+const DEFAULT_TIMEOUT = 180000;
+const LONG_TIMEOUT = 600000;
+
+/** Endpoints that legitimately take minutes. */
+function timeoutFor(endpoint) {
+  return endpoint.includes('/generate-meal-plan') ? LONG_TIMEOUT : DEFAULT_TIMEOUT;
+}
+
+/** Headers attached to every request. */
+function sessionHeaders(extra = {}) {
+  return { 'X-User-Id': getUserId(), ...extra };
+}
+
+/** Friendly label for an endpoint, used in toast copy. */
+function labelFor(endpoint) {
+  const map = {
+    '/predict-nutrients': 'nutrient analysis',
+    '/generate-meal-plan': 'meal plan',
+    '/generate-grocery-list': 'grocery list',
+    '/validate-ingredients': 'ingredient check',
+    '/chat': 'AI coach',
+    '/adherence': 'adherence log',
+    '/analytics': 'health insights',
+    '/reminders': 'reminders',
+    '/feedback': 'feedback',
+    '/api/voice': 'voice',
+    '/api/clinic': 'clinic dashboard',
+    '/api/observability': 'observability',
+  };
+  const hit = Object.keys(map).find((k) => endpoint.startsWith(k));
+  return hit ? map[hit] : endpoint;
+}
+
+/** Trim long server error bodies (HTML stack traces etc.) down to something readable. */
+function tidyDetail(text) {
+  if (!text) return '';
+  let detail = String(text).trim();
+  try {
+    const parsed = JSON.parse(detail);
+    detail = parsed.detail || parsed.error || parsed.message || detail;
+    if (typeof detail !== 'string') detail = JSON.stringify(detail);
+  } catch { /* not JSON — use raw text */ }
+  detail = detail.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  return detail.length > 240 ? `${detail.slice(0, 240)}…` : detail;
+}
+
 /**
- * POST JSON to an endpoint. Returns parsed JSON or null on failure.
- * Uses 600 000 ms timeout for /generate-meal-plan, 180 000 ms otherwise.
+ * Central failure reporter. Logs to console and shows one toast.
+ * Repeat failures of the same endpoint collapse into a single counted toast.
  */
-export async function postJSON(endpoint, body) {
+function reportFailure(endpoint, err, { timeout, silent, retry, verb = 'Request' } = {}) {
+  const label = labelFor(endpoint);
+  const isAbort = err.name === 'AbortError';
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  const isNetwork = err instanceof TypeError; // fetch() rejects with TypeError on connection failure
+
+  let message;
+  let variant = 'error';
+  let detail = err.status ? `${err.status} — ${tidyDetail(err.detail)}` : tidyDetail(err.message);
+
+  if (isAbort) {
+    variant = 'warning';
+    message = `The ${label} request timed out after ${Math.round(timeout / 1000)}s. The server may still be working — try again in a moment.`;
+    detail = endpoint;
+  } else if (isOffline) {
+    message = `You appear to be offline. ${verb} for ${label} could not be sent.`;
+    detail = endpoint;
+  } else if (isNetwork) {
+    message = `Could not reach the backend at ${BASE_URL}. Is it running? (uvicorn backend.main:app --port 8000)`;
+    detail = endpoint;
+  } else if (err.status === 422) {
+    variant = 'warning';
+    message = `The ${label} request was rejected as invalid. Check the form values and try again.`;
+  } else if (err.status >= 500) {
+    message = `The server hit an error while building your ${label}.`;
+  } else {
+    message = `${verb} for ${label} failed.`;
+  }
+
+  console.error(`[api] ${verb} ${endpoint} failed:`, err);
+
+  if (silent) return;
+
+  toast.error(message, {
+    detail,
+    dedupeKey: `api:${endpoint}:${isAbort ? 'timeout' : err.status || 'network'}`,
+    action: typeof retry === 'function' ? { label: 'Retry', onClick: retry } : undefined,
+  });
+}
+
+/** Turn a non-2xx response into a rich Error. */
+async function toHttpError(res) {
+  const body = await res.text().catch(() => '');
+  const err = new Error(`Server ${res.status}: ${body || res.statusText}`);
+  err.status = res.status;
+  err.detail = body || res.statusText;
+  return err;
+}
+
+/**
+ * Shared fetch wrapper: timeout, session header, error toast.
+ * Returns parsed JSON, or null on failure (same contract as before).
+ */
+async function request(endpoint, init, opts = {}) {
   const url = `${BASE_URL}${endpoint}`;
-  const timeout = endpoint.includes('/generate-meal-plan') ? 600000 : 180000;
+  const timeout = opts.timeout ?? timeoutFor(endpoint);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
 
   try {
     const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
+      ...init,
+      headers: sessionHeaders(init.headers),
+      signal: opts.signal ?? controller.signal,
     });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(`Server ${res.status}: ${errText}`);
-    }
+    if (!res.ok) throw await toHttpError(res);
+    if (res.status === 204) return {};
     return await res.json();
   } catch (err) {
-    clearTimeout(timer);
-    const msg = err.name === 'AbortError'
-      ? `Request timed out after ${timeout / 1000}s — ${endpoint}`
-      : `Request failed — ${endpoint}: ${err.message}`;
-    console.error(msg, err);
-    alert(msg);
+    reportFailure(endpoint, err, { timeout, ...opts });
+    if (opts.throwOnError) throw err;
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
+/* ── Public helpers (same signatures as before) ───────────────── */
+
 /**
- * POST a file via multipart/form-data. Returns parsed JSON or null.
+ * POST JSON to an endpoint. Returns parsed JSON or null on failure.
+ * @param {object} [opts] { silent, retry, timeout, throwOnError }
  */
-export async function postFile(endpoint, file, field = 'file') {
-  const url = `${BASE_URL}${endpoint}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 180000);
+export async function postJSON(endpoint, body, opts = {}) {
+  const payload = (body && typeof body === 'object' && !Array.isArray(body))
+    ? { user_id: getUserId(), ...body }   // caller can still override
+    : body;
+  return request(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }, opts);
+}
 
-  try {
-    const formData = new FormData();
-    formData.append(field, file);
+/** POST a file via multipart/form-data. Returns parsed JSON or null. */
+export async function postFile(endpoint, file, field = 'file', opts = {}) {
+  const formData = new FormData();
+  formData.append(field, file);
+  formData.append('user_id', getUserId());
+  return request(endpoint, { method: 'POST', body: formData }, { verb: 'Upload', ...opts });
+}
 
-    const res = await fetch(url, {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(`Server ${res.status}: ${errText}`);
+/** POST a file with additional form-data fields. Returns parsed JSON or null. */
+export async function postFileWithData(endpoint, file, field, data, opts = {}) {
+  const formData = new FormData();
+  formData.append(field, file);
+  formData.append('user_id', getUserId());
+  if (data && typeof data === 'object') {
+    for (const [key, value] of Object.entries(data)) {
+      if (value !== undefined && value !== null) formData.append(key, value);
     }
-    return await res.json();
-  } catch (err) {
-    clearTimeout(timer);
-    const msg = err.name === 'AbortError'
-      ? `File upload timed out — ${endpoint}`
-      : `File upload failed — ${endpoint}: ${err.message}`;
-    console.error(msg, err);
-    alert(msg);
-    return null;
   }
+  return request(endpoint, { method: 'POST', body: formData }, { verb: 'Upload', ...opts });
+}
+
+/** GET JSON from an endpoint. Returns parsed JSON or null. */
+export async function getJSON(endpoint, opts = {}) {
+  return request(endpoint, { method: 'GET' }, opts);
 }
 
 /**
- * POST a file with additional form-data fields. Returns parsed JSON or null.
+ * Kick off a long backend job and poll until it finishes.
+ * Pairs with the async meal-plan endpoints (see backend/services/job_service.py).
+ *
+ *   const plan = await runJob('/generate-meal-plan/async', payload, {
+ *     onProgress: (job) => console.log(job.progress),
+ *   });
+ *
+ * @returns {Promise<object|null>} the job result, or null if it failed.
  */
-export async function postFileWithData(endpoint, file, field, data) {
-  const url = `${BASE_URL}${endpoint}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 180000);
+export async function runJob(startEndpoint, body, opts = {}) {
+  const {
+    statusEndpoint = (id) => `${startEndpoint.replace(/\/async$/, '')}/jobs/${id}`,
+    intervalMs = 2000,
+    maxWaitMs = LONG_TIMEOUT,
+    onProgress,
+  } = opts;
 
-  try {
-    const formData = new FormData();
-    formData.append(field, file);
-    if (data && typeof data === 'object') {
-      for (const [key, value] of Object.entries(data)) {
-        formData.append(key, value);
-      }
+  const started = await postJSON(startEndpoint, body, { timeout: 30000 });
+  if (!started || !started.job_id) return null;
+
+  const deadline = Date.now() + maxWaitMs;
+  let delay = intervalMs;
+
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, delay));
+    delay = Math.min(delay * 1.25, 8000); // gentle backoff
+
+    const job = await getJSON(statusEndpoint(started.job_id), { silent: true, timeout: 30000 });
+    if (!job) continue; // transient poll failure — keep trying until the deadline
+
+    if (typeof onProgress === 'function') onProgress(job);
+
+    if (job.status === 'completed') return job.result;
+    if (job.status === 'cancelled') return null;
+    if (job.status === 'failed') {
+      toast.error(`Meal plan generation failed.`, { detail: job.error || 'Unknown server error' });
+      return null;
     }
-
-    const res = await fetch(url, {
-      method: 'POST',
-      body: formData,
-      signal: controller.signal,
-    });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(`Server ${res.status}: ${errText}`);
-    }
-    return await res.json();
-  } catch (err) {
-    clearTimeout(timer);
-    const msg = err.name === 'AbortError'
-      ? `Upload timed out — ${endpoint}`
-      : `Upload failed — ${endpoint}: ${err.message}`;
-    console.error(msg, err);
-    alert(msg);
-    return null;
   }
+
+  toast.warning('This is taking longer than expected. The plan is still generating — check back shortly.');
+  return null;
 }
 
-/**
- * GET JSON from an endpoint. Returns parsed JSON or null.
- */
-export async function getJSON(endpoint) {
-  const url = `${BASE_URL}${endpoint}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 180000);
-
-  try {
-    const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      const errText = await res.text().catch(() => res.statusText);
-      throw new Error(`Server ${res.status}: ${errText}`);
-    }
-    return await res.json();
-  } catch (err) {
-    clearTimeout(timer);
-    const msg = err.name === 'AbortError'
-      ? `Request timed out — ${endpoint}`
-      : `Request failed — ${endpoint}: ${err.message}`;
-    console.error(msg, err);
-    alert(msg);
-    return null;
-  }
-}
-
-/**
- * Escape HTML entities to prevent XSS when inserting user content.
- */
+/** Escape HTML entities to prevent XSS when inserting user content. */
 export function escapeHtml(str) {
   if (typeof str !== 'string') return '';
   const map = {
@@ -157,3 +239,5 @@ export function escapeHtml(str) {
   };
   return str.replace(/[&<>"']/g, (ch) => map[ch]);
 }
+
+export { toast };

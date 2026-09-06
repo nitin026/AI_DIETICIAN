@@ -5,9 +5,28 @@ Pydantic v2 request schemas for all API endpoints.
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Literal, List, Optional
+from typing import Annotated, Any, Literal, List, Optional
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
+
+from backend.deps import validate_user_id
+
+
+# Every user-scoped request must name its owner. No default: an unidentified
+# request is a bug, not a guest session. The frontend mints a UUID per browser
+# and stores it in localStorage (frontend/src/session.js).
+UserId = Annotated[
+    str,
+    Field(
+        ...,
+        min_length=6,
+        max_length=64,
+        description="Per-browser session id (UUID). Sent in the body and as the X-User-Id header.",
+        examples=["6f1c2f2a-6c31-4b0e-9f7a-1c2d3e4f5a6b"],
+    ),
+    # Rejects the legacy shared "demo-user" and malformed ids with a 422.
+    AfterValidator(validate_user_id),
+]
 
 
 # â”€â”€ Enumerations â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -112,7 +131,7 @@ class GroceryListRequest(BaseModel):
     meal_plan: dict
     pantry_ingredients: List[str]
 class UserContextPayload(BaseModel):
-    user_id: str = "demo-user"
+    user_id: UserId
     health_profile: Optional[HealthProfile] = None
     preference_profile: Optional[PreferenceProfile] = None
     daily_targets: Optional[dict[str, Any]] = None
@@ -127,7 +146,7 @@ class ChatRequest(UserContextPayload):
 
 
 class MealFeedbackRequest(BaseModel):
-    user_id: str = "demo-user"
+    user_id: UserId
     date: str
     day: str
     meal_type: str
@@ -143,7 +162,7 @@ class MealFeedbackRequest(BaseModel):
 
 
 class AdherenceLogRequest(BaseModel):
-    user_id: str = "demo-user"
+    user_id: UserId
     date: str
     meal_type: str
     meal_name: str = ""
@@ -164,7 +183,7 @@ class AnalyticsRequest(UserContextPayload):
 
 
 class ReminderRequest(BaseModel):
-    user_id: str = "demo-user"
+    user_id: UserId
     reminder_type: Literal["meal", "hydration", "supplement", "grocery", "adherence", "follow_up"]
     title: str = Field(..., min_length=2, max_length=120)
     schedule: str = Field(..., description="Human-readable schedule or cron expression")
@@ -174,7 +193,7 @@ class ReminderRequest(BaseModel):
 
 
 class CommunicationSendRequest(BaseModel):
-    user_id: str = "demo-user"
+    user_id: UserId
     channel: Literal["sms", "whatsapp", "voice", "in_app"] = "sms"
     recipient: str = Field(default="", max_length=40)
     message_type: Literal["meal_reminder", "hydration", "supplement", "adherence", "follow_up", "freeform"] = "freeform"
@@ -184,9 +203,10 @@ class CommunicationSendRequest(BaseModel):
 
 
 class CommunicationInboundRequest(BaseModel):
-    user_id: str = "demo-user"
+    user_id: UserId
     channel: Literal["sms", "whatsapp", "voice", "in_app"] = "sms"
     sender: str = Field(default="", max_length=40)
     content: str = Field(..., min_length=1, max_length=1000)
     related_reminder_id: Optional[str] = None
     metadata: dict[str, Any] = Field(default_factory=dict)
+

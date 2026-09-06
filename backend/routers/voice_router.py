@@ -1,16 +1,18 @@
 ﻿"""Voice transcription endpoints for multilingual coach queries."""
 from __future__ import annotations
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
+from backend.deps import current_user_id
+from backend.models.request_models import UserId
 from backend.services.language_service import transcribe_audio
 from backend.services.voice_assistant_service import handle_voice_query
 
 router = APIRouter()
 
 class VoiceAssistantRequest(BaseModel):
-    user_id: str = "demo-user"
+    user_id: UserId
     transcript: str = Field(..., min_length=1, max_length=1000)
     caller: str = "+91XXXXXXXXXX"
     detected_language: str | None = None
@@ -20,6 +22,7 @@ class VoiceAssistantRequest(BaseModel):
 async def transcribe_voice(
     file: UploadFile = File(...),
     source_language: str | None = Form(default=None),
+    user_id: str = Depends(current_user_id),
 ) -> dict:
     content = await file.read()
     if not content:

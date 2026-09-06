@@ -74,10 +74,14 @@ class Settings(BaseSettings):
     backend_url: str = "http://localhost:8000"
     # â”€â”€ Production Readiness â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     storage_path: str = "./data/app_state.json"
+    # Local dev default. Point at PostgreSQL in production, e.g.
+    #   DATABASE_URL=postgresql+psycopg://dietitian:secret@db:5432/dietitian
     database_url: str = "sqlite:///./data/dietitian.db"
+    db_pool_size: int = 5           # PostgreSQL only
+    db_max_overflow: int = 10       # PostgreSQL only
+    db_echo: bool = False           # log every SQL statement
     enable_request_logging: bool = True
     max_chat_history_messages: int = 16
-    default_user_id: str = "demo-user"
 
     # â”€â”€ Derived helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     @property
@@ -113,13 +117,5 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     """Return a cached Settings singleton (loaded once at startup)."""
-
-    
-
-    # â”€â”€ Production Readiness â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    storage_path: str = "./data/app_state.json"
-    enable_request_logging: bool = True
-    max_chat_history_messages: int = 16
-    default_user_id: str = "demo-user"
     return Settings()
 

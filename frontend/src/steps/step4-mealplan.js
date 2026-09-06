@@ -1,5 +1,5 @@
 // src/steps/step4-mealplan.js
-import { postJSON, escapeHtml } from '../api.js';
+import { runJob, escapeHtml } from '../api.js';
 import { state } from '../state.js';
 import { goToStep, renderWizardStepper } from '../main.js';
 
@@ -63,8 +63,11 @@ export function renderMealPlan(root) {
       return;
     }
 
-    document.getElementById('mealPlanLoading').style.display = 'flex';
+    const loadingEl = document.getElementById('mealPlanLoading');
+    loadingEl.style.display = 'flex';
     document.getElementById('mealPlanContainer').style.display = 'none';
+    loadingEl.innerHTML =
+      '<div class="spinner"></div> <span id="mealPlanProgress">Starting your personalised meal plan…</span>';
 
     try {
       const payload = {
@@ -72,12 +75,25 @@ export function renderMealPlan(root) {
         preference_profile: state.preferenceProfile,
         daily_targets: state.nutrientResponse?.daily_targets || null
       };
-      const resp = await postJSON('/generate-meal-plan', payload);
-      if (!resp) throw new Error('Failed to generate meal plan');
+
+      // Background job + polling: the request returns a job id immediately, so
+      // the browser never sits on a 10-minute open connection.
+      const resp = await runJob('/generate-meal-plan/async', payload, {
+        onProgress: (job) => {
+          const label = document.getElementById('mealPlanProgress');
+          if (!label) return;
+          const p = job.progress || {};
+          label.textContent = p.of
+            ? `Generating day ${p.day} of ${p.of}… (${job.elapsed_seconds}s)`
+            : `Working… (${job.elapsed_seconds}s)`;
+        },
+      });
+
+      if (!resp) throw new Error('The server did not return a meal plan.');
       state.mealPlanResponse = resp;
       displayMealPlan(resp);
     } catch (e) {
-      document.getElementById('mealPlanLoading').innerHTML = `
+      loadingEl.innerHTML = `
         <div class="alert alert-danger">
           Failed to generate meal plan: ${escapeHtml(e.message)}
           <br><br>

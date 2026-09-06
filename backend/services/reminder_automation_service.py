@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from backend.deps import UNASSIGNED_USER_ID
 from backend.services.communication_service import send_message
 from backend.services.storage_service import storage
 
@@ -48,7 +49,7 @@ def dispatch_reminder(reminder: dict[str, Any]) -> dict[str, Any]:
     if channel == "whatsapp_ready":
         channel = "whatsapp"
     payload = {
-        "user_id": reminder.get("user_id", "demo-user"),
+        "user_id": reminder.get("user_id", UNASSIGNED_USER_ID),
         "channel": channel,
         "recipient": metadata.get("recipient") or metadata.get("phone") or "+91XXXXXXXXXX",
         "message_type": f"{reminder.get('reminder_type', 'adherence')}_reminder",
@@ -79,7 +80,7 @@ def adherence_record_from_reply(message: dict[str, Any]) -> dict[str, Any] | Non
     metadata = message.get("metadata") or {}
     status = "completed" if intent == "adherence_completed" else "skipped"
     return {
-        "user_id": message.get("user_id", "demo-user"),
+        "user_id": message.get("user_id", UNASSIGNED_USER_ID),
         "date": datetime.now(timezone.utc).date().isoformat(),
         "meal_type": metadata.get("meal_type") or metadata.get("reminder_type") or "check_in",
         "meal_name": metadata.get("meal_name") or metadata.get("reminder_title") or "Communication check-in",

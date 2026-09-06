@@ -1,7 +1,9 @@
 """Multimodal upload support for AI coach chat."""
 from __future__ import annotations
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+
+from backend.deps import current_user_id
 
 from backend.services.chat_image_service import analyze_chat_upload
 
@@ -9,7 +11,11 @@ router = APIRouter()
 
 
 @router.post("/chat-image")
-async def analyze_chat_image(file: UploadFile = File(...)) -> dict:
+async def analyze_chat_image(
+    file: UploadFile = File(...),
+    user_id: str = Depends(current_user_id),
+) -> dict:
+    del user_id  # identity is enforced, analysis is stateless
     content = await file.read()
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
@@ -19,12 +25,13 @@ async def analyze_chat_image(file: UploadFile = File(...)) -> dict:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+from backend.models.request_models import UserId
 from backend.models.response_models import VisualMealAnalysis
 from pydantic import BaseModel
 from backend.services.storage_service import storage
 
 class AdherenceLogRequest(BaseModel):
-    user_id: str
+    user_id: UserId
     date: str
     analysis: VisualMealAnalysis
 

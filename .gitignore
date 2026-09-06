@@ -36,3 +36,5 @@ data/*.pdf
 data/*.db
 scratch/
 rag/vector_store/
+.backup-pre-refactor/
+

@@ -5,7 +5,10 @@ Generates a personalized 7-day meal plan with the configured LLM.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
+
+from typing import Callable
 
 from loguru import logger
 
@@ -24,9 +27,25 @@ from backend.services.food_price_service import (
     normalize_ingredient_for_budget,
 )
 from backend.services.youtube_service import get_recipe_url
+from backend.services.quality_control_service import critique_meal_plan
+from backend.prompts.critic_prompts import build_meal_plan_regeneration_prompt
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MEAL_KEYS = ("breakfast", "mid_morning_snack", "lunch", "evening_snack", "dinner")
+
+
+def _meal_plan_concurrency() -> int:
+    """How many days to generate at once. 1 restores sequential behaviour."""
+    try:
+        value = int(os.environ.get("MEAL_PLAN_CONCURRENCY", "3"))
+    except ValueError:
+        value = 3
+    return max(1, min(value, len(DAYS)))
+
+
+# Recipe links are a nice-to-have side quest: keep them off the critical path
+# and off the provider's rate limiter.
+RECIPE_LOOKUP_CONCURRENCY = 8
 
 
 class MealPlannerAgent:
@@ -37,53 +56,127 @@ class MealPlannerAgent:
         health_profile: HealthProfile,
         preference_profile: PreferenceProfile,
         daily_targets: dict,
+        progress: Callable[[int, int], None] | None = None,
     ) -> MealPlanResponse:
+        """
+        Build the week.
+
+        Days used to be generated strictly one after another, so the endpoint's
+        latency was 7 x (LLM call + up to 2 retries + critique) — minutes.
+
+        Days are now generated in *waves* of `MEAL_PLAN_CONCURRENCY` via
+        asyncio.gather. Waves rather than one flat gather because each day is
+        prompted with the dishes already used, which is what keeps the week
+        varied; days inside a wave can't see each other, but every wave sees
+        every earlier wave. Concurrency 3 cuts wall-clock roughly 3x while
+        keeping most of the anti-repetition signal. Set MEAL_PLAN_CONCURRENCY=7
+        for a single wave (fastest, more repetition risk) or 1 to restore the
+        old sequential behaviour.
+
+        The semaphore also protects you from provider rate limits — Groq/Gemini
+        free tiers will 429 if all seven days fire at once.
+        """
         logger.info("MealPlannerAgent: generating personalized week with configured meal-plan LLM")
         icmr_context = self._retrieve_context(preference_profile)
-        used_meals: list[str] = []
-        groceries: dict[str, str] = {}
         pantry = {item.strip().lower() for item in preference_profile.pantry_ingredients}
         provider, _ = llm_service.get_task_model("meal_plan")
-        if provider == "biomistral":
-            generated_days = []
-            for day_number, day_name in enumerate(DAYS, start=1):
-                generated_days.append(await self._generate_day(
-                    day_name=day_name,
-                    day_number=day_number,
-                    daily_targets=daily_targets,
-                    health_profile=health_profile,
-                    preference_profile=preference_profile,
-                    icmr_context=icmr_context,
-                    used_meals=used_meals,
-                ))
-        else:
-            async def generate_day_with_fallback(day_number: int, day_name: str) -> dict:
+
+        concurrency = _meal_plan_concurrency()
+        semaphore = asyncio.Semaphore(concurrency)
+        logger.info(f"MealPlannerAgent: generating {len(DAYS)} days at concurrency={concurrency}")
+
+        used_meals: list[str] = []
+        used_ingredients: list[str] = []
+        generated_days: list[dict] = []
+        fallback_week: list[dict] | None = None
+        completed = 0
+
+        async def build_day(
+            day_number: int,
+            day_name: str,
+            seen_meals: list[str],
+            seen_ingredients: list[str],
+        ) -> dict:
+            nonlocal fallback_week, completed
+            async with semaphore:
                 try:
-                    return await self._generate_day(
+                    day_plan = await self._generate_day(
                         day_name=day_name,
                         day_number=day_number,
                         daily_targets=daily_targets,
                         health_profile=health_profile,
                         preference_profile=preference_profile,
                         icmr_context=icmr_context,
-                        used_meals=used_meals,
+                        used_meals=seen_meals,
+                        used_ingredients=seen_ingredients,
                     )
                 except Exception as exc:
-                    logger.warning(f"LLM day generation failed for {day_name} ({exc}); using deterministic fallback.")
-                    fallback_week = self._fallback_week(daily_targets, preference_profile)
-                    return next(d for d in fallback_week if d["day"] == day_name)
-                    
-            tasks = [
-                generate_day_with_fallback(day_number, day_name)
-                for day_number, day_name in enumerate(DAYS, start=1)
-            ]
-            generated_days = await asyncio.gather(*tasks)
+                    # BioMistral is the local provider: a failure there is a real
+                    # error worth surfacing, not a rate limit to paper over.
+                    if provider == "biomistral":
+                        raise
+                    logger.warning(
+                        f"LLM day generation failed for {day_name} ({exc}); using deterministic fallback."
+                    )
+                    if fallback_week is None:
+                        fallback_week = self._fallback_week(daily_targets, preference_profile)
+                    day_plan = next(d for d in fallback_week if d["day"] == day_name)
+
+            completed += 1
+            if progress is not None:
+                progress(completed, len(DAYS))
+            return day_plan
+
+        indexed_days = list(enumerate(DAYS, start=1))
+        for wave_start in range(0, len(indexed_days), concurrency):
+            wave = indexed_days[wave_start : wave_start + concurrency]
+            # Snapshot history so every day in this wave gets the same context.
+            seen_meals = list(used_meals)
+            seen_ingredients = list(used_ingredients)
+
+            wave_results = await asyncio.gather(
+                *[
+                    build_day(day_number, day_name, seen_meals, seen_ingredients)
+                    for day_number, day_name in wave
+                ]
+            )
+
+            for day_plan in wave_results:
+                generated_days.append(day_plan)
+                for meal_key in MEAL_KEYS:
+                    if meal_key in day_plan:
+                        used_meals.append(day_plan[meal_key]["name"])
+                        used_ingredients.extend(day_plan[meal_key].get("ingredients", []))
+
+        self._log_repeated_dishes(generated_days)
+
+        # ── Post-processing ────────────────────────────────────────────────
+        # Recipe lookups for all 35 meals go out in one gather instead of seven
+        # sequential five-item gathers.
+        lookup_targets = [
+            (day_index, meal_key, generated_days[day_index][meal_key]["name"])
+            for day_index in range(len(generated_days))
+            for meal_key in MEAL_KEYS
+        ]
+        # Capped: 35 simultaneous recipe lookups would invite a rate limit.
+        recipe_semaphore = asyncio.Semaphore(RECIPE_LOOKUP_CONCURRENCY)
+
+        async def lookup(name: str):
+            async with recipe_semaphore:
+                return await get_recipe_url(name, preference_profile.regional_cuisine)
+
+        urls = await asyncio.gather(
+            *[lookup(name) for _, _, name in lookup_targets],
+            return_exceptions=True,
+        )
+        for (day_index, meal_key, _), url in zip(lookup_targets, urls):
+            generated_days[day_index][meal_key]["youtube_url"] = None if isinstance(url, BaseException) else url
 
         week: list[dict] = []
+        groceries: dict[str, str] = {}
         for day_plan in generated_days:
             for meal_key in MEAL_KEYS:
                 meal = day_plan[meal_key]
-                used_meals.append(meal["name"])
                 meal["recommendation_score"] = score_meal(
                     meal, {"liked_meals": [], "disliked_meals": []}, daily_targets
                 )
@@ -91,12 +184,6 @@ class MealPlannerAgent:
                     clean = ingredient.strip()
                     if clean and clean.lower() not in pantry:
                         groceries.setdefault(clean.lower(), "as needed")
-            urls = await asyncio.gather(*[
-                get_recipe_url(day_plan[key]["name"], preference_profile.regional_cuisine)
-                for key in MEAL_KEYS
-            ])
-            for meal_key, url in zip(MEAL_KEYS, urls):
-                day_plan[meal_key]["youtube_url"] = url
             for item in day_plan.pop("grocery_recommendations", []):
                 ingredient = item["ingredient"].strip()
                 if ingredient:
@@ -104,6 +191,23 @@ class MealPlannerAgent:
             week.append(day_plan)
 
         return MealPlanResponse(week=week, weekly_grocery_list=groceries)
+
+    @staticmethod
+    def _log_repeated_dishes(days: list[dict]) -> None:
+        """Concurrent days can't see each other — report collisions for tuning."""
+        seen: dict[str, str] = {}
+        for day_plan in days:
+            for meal_key in MEAL_KEYS:
+                name = day_plan.get(meal_key, {}).get("name", "").strip().lower()
+                if not name:
+                    continue
+                if name in seen:
+                    logger.info(
+                        f"Repeated dish '{name}' ({seen[name]} and {day_plan['day']}) — "
+                        "lower MEAL_PLAN_CONCURRENCY for more variety."
+                    )
+                else:
+                    seen[name] = day_plan["day"]
 
     def _fallback_week(self, daily_targets: dict, preferences: PreferenceProfile) -> list[dict]:
         """Build a safe template week when the hosted LLM is rate-limited or unavailable."""
@@ -219,6 +323,7 @@ class MealPlannerAgent:
         preference_profile: PreferenceProfile,
         icmr_context: list[str],
         used_meals: list[str],
+        used_ingredients: list[str],
     ) -> dict:
         prompt = build_single_day_prompt(
             day_name=day_name,
@@ -233,18 +338,42 @@ class MealPlannerAgent:
             used_meals=used_meals,
             icmr_context=icmr_context,
         )
-        for attempt in range(2):
+        best_normalized = None
+        best_score = -1.0
+
+        for attempt in range(3):
             result = await llm_service.generate_json(
                 prompt, system=MEAL_SYSTEM, task="meal_plan"
             )
-            normalized = self._normalize_day(result, day_name, daily_targets, preference_profile)
+            
             try:
+                normalized = self._normalize_day(result, day_name, daily_targets, preference_profile)
                 self._validate_constraints(normalized, preference_profile, daily_targets)
-                return normalized
             except ValueError as exc:
-                if attempt == 1:
+                if attempt == 2:
+                    if best_normalized:
+                        return best_normalized
                     raise
                 prompt += f"\nYour previous JSON violated this constraint: {exc}. Regenerate the day correctly."
+                continue
+                
+            critique = await critique_meal_plan(normalized, daily_targets, used_ingredients)
+            if critique.score > best_score:
+                best_score = critique.score
+                best_normalized = normalized
+                
+            if critique.score >= 8.0:
+                return normalized
+                
+            if attempt == 2:
+                return best_normalized
+                
+            prompt = build_meal_plan_regeneration_prompt(
+                original_prompt=prompt,
+                missing=critique.missing_requirements,
+                edits=critique.suggested_edits
+            )
+            
         raise ValueError(f"The meal-planning model could not generate a valid plan for {day_name}")
 
     def _normalize_day(
