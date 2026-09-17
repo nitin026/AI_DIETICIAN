@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#15803d" />
+  <title>AI Dietitian — Personalised Indian Nutrition</title>
+  <meta name="description" content="Personalised Indian nutrition guidance. Nutrient targets calculated from your own body details using ICMR-NIN 2020, FAO/WHO and IOM methods." />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <!-- Noto Sans Devanagari is required for the Hindi interface: without it,
+       Android and Windows fall back to a font with poor conjunct rendering. -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
+
+  <link rel="stylesheet" href="assets/css/custom_theme.css" />
+  <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+</head>
+<body>
+
+  <a class="skip-link" href="#contentArea">Skip to main content</a>
+
+  <!-- Shown only when the browser reports no connection. Patchy mobile data is
+       the normal case for many users here, so this is a first-class state. -->
+  <div class="offline-banner" id="offlineBanner" role="status" hidden>
+    <span aria-hidden="true">📡</span>
+    <span id="offlineText">You are offline. Your answers are saved and will send when you reconnect.</span>
+  </div>
+
+  <!-- Top bar: always visible, carries the mobile menu button and the
+       language / theme controls. -->
+  <header class="topbar">
+    <button class="icon-btn nav-toggle" id="navToggle"
+            aria-label="Open navigation menu" aria-controls="sidebar">☰</button>
+    <span class="brand" id="brandTitle">AI Dietitian</span>
+    <div class="header-controls" id="headerControls"></div>
+  </header>
+
+  <section class="hero">
+    <div class="hero-overlay"></div>
+    <div class="hero-content">
+      <h1 class="hero-title" id="heroTitle">AI Dietitian</h1>
+      <p class="hero-subtitle" id="heroSubtitle">
+        Personalised nutrition guidance · ICMR-NIN 2020 · Clinical RAG
+      </p>
+    </div>
+  </section>
+
+  <div class="app-container">
+    <div class="nav-scrim" id="navScrim" hidden></div>
+
+    <aside class="sidebar" id="sidebar">
+      <h2 class="sidebar-title" id="sidebarTitle">🥗 AI Dietitian</h2>
+      <nav id="sidebarNav" aria-label="Sections"></nav>
+      <div class="sidebar-disclaimer" id="sidebarDisclaimer">
+        ⚕️ This tool gives AI-generated nutrition guidance for information only.
+        It is not a substitute for medical advice, diagnosis or treatment.
+        Always consult a qualified doctor or registered dietitian.
+      </div>
+    </aside>
+
+    <main class="content" id="contentArea" tabindex="-1"></main>
+  </div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

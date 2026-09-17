@@ -1,0 +1,144 @@
+"""routers/meal_plan_router.py"""
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, HTTPException
+
+from backend.agents.clinical_analyst import ClinicalAnalystAgent
+from backend.agents.meal_planner import MealPlannerAgent
+from backend.deps import current_user_id
+from backend.models.request_models import MealPlanRequest
+from backend.models.response_models import MealPlanResponse
+from backend.services import job_service
+
+router = APIRouter()
+analyst = ClinicalAnalystAgent()
+planner = MealPlannerAgent()
+
+
+async def _resolve_targets(request: MealPlanRequest) -> dict:
+    if request.daily_targets:
+        return request.daily_targets
+    nutrient_resp = await analyst.analyse(request.health_profile)
+    return nutrient_resp.daily_targets.model_dump()
+
+
+@router.post("", response_model=MealPlanResponse)
+async def generate_meal_plan(
+    request: MealPlanRequest,
+    user_id: str = Depends(current_user_id),
+) -> MealPlanResponse:
+    """
+    Generate a 7-day personalised Indian meal plan (blocking).
+
+    Days are generated concurrently (see MEAL_PLAN_CONCURRENCY), so this is now
+    typically well under a minute. For slow providers or flaky networks prefer
+    POST /generate-meal-plan/async, which returns immediately with a job id.
+    """
+    del user_id  # identity enforced; the plan itself is derived from the body
+    targets = await _resolve_targets(request)
+    return await planner.generate(
+        health_profile=request.health_profile,
+        preference_profile=request.preference_profile,
+        daily_targets=targets,
+    )
+
+
+@router.post("/async", status_code=202)
+async def generate_meal_plan_async(
+    request: MealPlanRequest,
+    user_id: str = Depends(current_user_id),
+) -> dict:
+    """
+    Kick off generation in the background and return a job id immediately.
+
+    Poll GET /generate-meal-plan/jobs/{job_id} until status is
+    "completed" (result attached) or "failed" (error attached).
+    """
+
+    async def work(job) -> dict:
+        targets = await _resolve_targets(request)
+        job.touch(progress={"stage": "generating", "day": 0, "of": 7, "percent": 5})
+
+        def on_progress(done: int, total: int) -> None:
+            job.touch(progress={
+                "stage": "generating",
+                "day": done,
+                "of": total,
+                "percent": 5 + int(85 * done / total),
+            })
+
+        plan = await planner.generate(
+            health_profile=request.health_profile,
+            preference_profile=request.preference_profile,
+            daily_targets=targets,
+            progress=on_progress,
+        )
+        job.touch(progress={"stage": "finalising", "percent": 95})
+        return plan.model_dump()
+
+    job = job_service.submit("meal_plan", user_id, work)
+    return {
+        "job_id": job.id,
+        "status": job.status,
+        "poll_url": f"/generate-meal-plan/jobs/{job.id}",
+    }
+
+
+@router.get("/jobs/{job_id}")
+async def get_meal_plan_job(
+    job_id: str,
+    user_id: str = Depends(current_user_id),
+) -> dict:
+    """Poll a background meal-plan job. Returns the plan once status=completed."""
+    job = job_service.get(job_id, user_id=user_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown or expired job id.")
+    return job.public()
+
+
+@router.delete("/jobs/{job_id}", status_code=200)
+async def cancel_meal_plan_job(
+    job_id: str,
+    user_id: str = Depends(current_user_id),
+) -> dict:
+    """Cancel a running job (e.g. the user navigated away)."""
+    cancelled = job_service.cancel(job_id, user_id=user_id)
+    if not cancelled:
+        raise HTTPException(status_code=409, detail="Job is not running or does not exist.")
+    return {"job_id": job_id, "status": "cancelled"}
+
+
+from pydantic import BaseModel, Field
+from typing import Optional
+from backend.services.metabolic_service import find_meal_swaps
+from backend.services.storage_service import storage
+
+
+class SwapMealRequest(BaseModel):
+    user_id: Optional[str] = None
+    day_name: str = "Monday"
+    meal_slot: str = "lunch"
+    current_dish_name: str = ""
+    target_calories: float = Field(default=450.0, ge=50)
+    dietary_preference: str = "vegetarian"
+    regional_cuisine: str = "pan_indian"
+
+
+@router.post("/swap-meal")
+async def swap_meal_slot(request: SwapMealRequest) -> dict:
+    """
+    Returns 3 tailored alternative Indian dishes matching calories, protein, and dietary preferences.
+    """
+    alternatives = find_meal_swaps(
+        current_dish_name=request.current_dish_name,
+        meal_slot=request.meal_slot,
+        target_calories=request.target_calories,
+        dietary_preference=request.dietary_preference,
+        regional_cuisine=request.regional_cuisine,
+    )
+    return {
+        "day_name": request.day_name,
+        "meal_slot": request.meal_slot,
+        "current_dish": request.current_dish_name,
+        "alternatives": alternatives,
+    }

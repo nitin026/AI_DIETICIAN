@@ -1,0 +1,425 @@
+// src/steps/step4-mealplan.js
+import { runJob, postJSON, escapeHtml, toast } from '../api.js';
+import { state } from '../state.js';
+import { goToStep, renderWizardStepper } from '../main.js';
+import { t, getUILanguage } from '../i18n.js';
+import {
+  showSkeleton, emptyState, errorState, busyButton,
+  inr, minutes, sectionHeader, progressBar,
+} from '../ui.js';
+
+const MEAL_SLOTS = [
+  { key: 'breakfast',          icon: '🌅', labelKey: 'meal.breakfast' },
+  { key: 'mid_morning_snack',  icon: '🍵', labelKey: 'meal.midMorning' },
+  { key: 'lunch',              icon: '🍛', labelKey: 'meal.lunch' },
+  { key: 'evening_snack',      icon: '☕', labelKey: 'meal.eveningSnack' },
+  { key: 'dinner',             icon: '🌙', labelKey: 'meal.dinner' },
+];
+
+const DAY_NAMES = {
+  en: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'],
+  hi: ['सोमवार', 'मंगलवार', 'बुधवार', 'गुरुवार', 'शुक्रवार', 'शनिवार', 'रविवार'],
+};
+
+export function renderMealPlan(root) {
+  renderWizardStepper(root, 4);
+
+  const wrap = document.createElement('div');
+  wrap.innerHTML = `
+    <h2 class="step-header">🍽️ ${escapeHtml(t('meal.title'))}</h2>
+    <p class="step-description">${escapeHtml(t('meal.description'))}</p>
+    <div id="mealBody"></div>
+  `;
+  root.appendChild(wrap);
+
+  const body = wrap.querySelector('#mealBody');
+
+  if (state.mealPlanResponse) {
+    display(state.mealPlanResponse);
+  } else {
+    body.innerHTML = `<div class="section-card">${emptyState({
+      icon: '🍽️',
+      title: t('meal.empty'),
+      body: t('meal.emptyBody'),
+      actionLabel: t('meal.generate'),
+      actionId: 'genMealBtn',
+    })}</div>`;
+    body.querySelector('#genMealBtn').addEventListener('click', load);
+  }
+
+  /* ── Load ────────────────────────────────────────────────────────── */
+
+  async function load() {
+    // A skeleton in the shape of the week, plus an honest time estimate.
+    // A one-minute wait with no indication of progress is where users leave.
+    body.innerHTML = `
+      <div class="section-card">
+        <div class="loading-headline">
+          <span class="spinner"></span>
+          <div>
+            <strong>${escapeHtml(t('meal.generating'))}</strong>
+            <span class="field-help">${escapeHtml(t('meal.generatingHint'))}</span>
+          </div>
+        </div>
+        <div id="mealProgress" style="margin-top:0.9rem;"></div>
+      </div>
+      ${'<div class="section-card">' + '<div class="sk sk-card"><div class="sk-line w40"></div><div class="sk-line w90"></div><div class="sk-line w70"></div></div>'.repeat(2) + '</div>'}
+    `;
+
+    const progressEl = body.querySelector('#mealProgress');
+    let pct = 4;
+    const tick = setInterval(() => {
+      // Creeps toward 90 and stops: never show 100% before the data is here.
+      pct = Math.min(90, pct + Math.random() * 6);
+      progressEl.innerHTML = progressBar(pct, t('meal.generating'));
+    }, 900);
+    progressEl.innerHTML = progressBar(pct, t('meal.generating'));
+
+    try {
+      const resp = await runJob('/generate-meal-plan/async', {
+        user_id: state.userId,
+        health_profile: state.healthProfile,
+        preference_profile: state.preferenceProfile,
+        nutrient_targets: state.nutrientResponse?.daily_targets || {},
+      }, { userId: state.userId });
+
+      clearInterval(tick);
+      state.mealPlanResponse = resp;
+      state.mealPlanAttempted = true;
+      display(resp);
+    } catch (err) {
+      clearInterval(tick);
+      errorState(body, err, load);
+    }
+  }
+
+  /* ── Display ─────────────────────────────────────────────────────── */
+
+  function display(resp) {
+    const week = resp.week || resp.days || [];
+    if (!week.length) {
+      body.innerHTML = `<div class="section-card">${emptyState({
+        icon: '🍽️', title: t('meal.empty'), body: t('meal.emptyBody'),
+        actionLabel: t('common.regenerate'), actionId: 'genMealBtn',
+      })}</div>`;
+      body.querySelector('#genMealBtn').addEventListener('click', load);
+      return;
+    }
+
+    const lang = getUILanguage();
+    const names = DAY_NAMES[lang] || DAY_NAMES.en;
+    const targetKcal = Number(state.nutrientResponse?.daily_targets?.calories) || 0;
+
+    body.innerHTML = `
+      <div class="section-card">
+        ${sectionHeader('📅', t('meal.title'),
+          `<button class="btn btn-secondary btn-sm" id="regenBtn">🔄 ${escapeHtml(t('common.regenerate'))}</button>`)}
+        <div class="day-tabs" role="tablist" aria-label="${escapeHtml(t('meal.title'))}">
+          ${week.map((d, i) => `
+            <button role="tab" class="day-tab${i === 0 ? ' active' : ''}"
+                    aria-selected="${i === 0}" data-day="${i}">
+              <span class="day-tab-num">${i + 1}</span>
+              <span class="day-tab-name">${escapeHtml(d.day || names[i % 7])}</span>
+            </button>`).join('')}
+        </div>
+      </div>
+      <div id="dayPanel"></div>
+      <div class="btn-group" style="margin-top:1rem;">
+        <button class="btn btn-secondary" id="backToNutrients">← ${escapeHtml(t('common.back'))}</button>
+        <button class="btn btn-primary" id="toGrocery">${escapeHtml(t('nav.grocery'))} →</button>
+      </div>
+    `;
+
+    const panel = body.querySelector('#dayPanel');
+    const tabs = [...body.querySelectorAll('.day-tab')];
+
+    tabs.forEach((tab) => tab.addEventListener('click', () => {
+      tabs.forEach((x) => {
+        x.classList.toggle('active', x === tab);
+        x.setAttribute('aria-selected', x === tab ? 'true' : 'false');
+      });
+      renderDay(week[Number(tab.dataset.day)]);
+      // Keep the chosen day visible when the tab strip scrolls horizontally.
+      tab.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'smooth' });
+    }));
+
+    body.querySelector('#regenBtn').addEventListener('click', () => {
+      state.mealPlanResponse = null;
+      load();
+    });
+    body.querySelector('#backToNutrients').addEventListener('click', () => goToStep(3));
+    body.querySelector('#toGrocery').addEventListener('click', () => goToStep(5));
+
+    renderDay(week[0]);
+
+    /* ── One day ───────────────────────────────────────────────────── */
+
+    function renderDay(day) {
+      if (!day) { panel.innerHTML = ''; return; }
+
+      const meals = day.meals || day;
+      const totals = day.daily_totals || day.totals || {};
+      const dayKcal = Number(totals.calories) || sumMealField(meals, 'calories');
+
+      const pctOfTarget = targetKcal ? Math.round((dayKcal / targetKcal) * 100) : 0;
+      const kcalTone = !targetKcal ? 'badge-muted'
+        : Math.abs(pctOfTarget - 100) <= 10 ? 'badge-success'
+        : Math.abs(pctOfTarget - 100) <= 20 ? 'badge-warning' : 'badge-danger';
+
+      panel.innerHTML = `
+        <div class="section-card day-summary">
+          <div class="metrics-row">
+            ${metric(Math.round(dayKcal), 'kcal', t('meal.dayTotal'),
+              targetKcal ? `<span class="badge ${kcalTone}">${pctOfTarget}% ${t('meal.vsTarget')}</span>` : '')}
+            ${metric(round1(totals.protein_g ?? sumMealField(meals, 'protein_g')), 'g', t('nutrients.protein'))}
+            ${metric(round1(totals.carbs_g ?? sumMealField(meals, 'carbs_g')), 'g', t('nutrients.carbs'))}
+            ${metric(round1(totals.fat_g ?? sumMealField(meals, 'fat_g')), 'g', t('nutrients.fat'))}
+          </div>
+        </div>
+        ${MEAL_SLOTS.map((slot) => mealCard(slot, meals[slot.key], day)).join('')}
+      `;
+
+      panel.querySelectorAll('.expandable-header').forEach((h) =>
+        h.addEventListener('click', () => h.parentElement.classList.toggle('open')));
+
+      panel.querySelectorAll('[data-feedback]').forEach((btn) =>
+        btn.addEventListener('click', () => sendFeedback(btn)));
+
+      panel.querySelectorAll('.swap-dish-btn').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const slotKey = btn.dataset.slot;
+          const slotObj = MEAL_SLOTS.find((s) => s.key === slotKey) || { key: slotKey, labelKey: slotKey };
+          const mealObj = meals[slotKey];
+          if (mealObj) {
+            openSwapModal(slotObj, mealObj, day, () => renderDay(day));
+          }
+        });
+      });
+    }
+  }
+
+  /* ── Pieces ──────────────────────────────────────────────────────── */
+
+  function mealCard(slot, meal, day) {
+    if (!meal) return '';
+    const name = meal.name || meal.dish || '—';
+    const ingredients = meal.ingredients || [];
+    const steps = meal.recipe_steps || meal.steps || [];
+
+    return `
+      <div class="section-card meal-card">
+        <div class="meal-head">
+          <div class="meal-title">
+            <span class="meal-icon" aria-hidden="true">${slot.icon}</span>
+            <div>
+              <span class="meal-slot">${escapeHtml(t(slot.labelKey))}</span>
+              <h4 class="meal-name">${escapeHtml(name)}</h4>
+            </div>
+          </div>
+          <div class="meal-meta">
+            ${meal.preparation_time_minutes ? `<span class="meal-chip">⏱️ ${escapeHtml(minutes(meal.preparation_time_minutes))}</span>` : ''}
+            ${meal.estimated_cost_inr ? `<span class="meal-chip">💰 ${escapeHtml(inr(meal.estimated_cost_inr))}</span>` : ''}
+            ${meal.difficulty ? `<span class="badge badge-muted">${escapeHtml(meal.difficulty)}</span>` : ''}
+          </div>
+        </div>
+
+        <div class="macro-strip">
+          ${macroPill(meal.calories, 'kcal')}
+          ${macroPill(meal.protein_g, 'g', t('nutrients.protein'))}
+          ${macroPill(meal.carbs_g, 'g', t('nutrients.carbs'))}
+          ${macroPill(meal.fat_g, 'g', t('nutrients.fat'))}
+        </div>
+
+        ${(slot.key === 'lunch' || slot.key === 'dinner') ? `
+          <div style="margin:8px 0;padding:5px 10px;background:rgba(16,185,129,0.08);border-radius:6px;border:1px solid rgba(16,185,129,0.2);font-size:0.775rem;color:#059669;display:flex;align-items:center;gap:6px;">
+            <span>🥗</span>
+            <span><strong>Scientific Sequencing:</strong> Eat salad/fiber first → Dal/sabzi protein → Roti/rice carbs last to blunt glucose spike by ~34%.</span>
+          </div>
+        ` : ''}
+
+        ${ingredients.length ? `
+          <div class="meal-section">
+            <strong class="meal-section-label">${escapeHtml(t('meal.ingredients'))}</strong>
+            <div class="chip-row">${ingredients.map((i) =>
+              `<span class="chip chip-soft">${escapeHtml(i)}</span>`).join('')}</div>
+          </div>` : ''}
+
+        ${steps.length ? `
+          <div class="expandable">
+            <div class="expandable-header" role="button" tabindex="0">
+              <span>👩‍🍳 ${escapeHtml(t('meal.method'))}</span><span>▼</span>
+            </div>
+            <div class="expandable-body">
+              <ol class="recipe-steps">${steps.map((s) =>
+                `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+            </div>
+          </div>` : ''}
+
+        <div class="meal-actions">
+          <button type="button" class="btn btn-secondary btn-sm swap-dish-btn" data-slot="${slot.key}">
+            🔄 Swap Dish
+          </button>
+          ${meal.youtube_url ? `<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
+              href="${escapeHtml(meal.youtube_url)}">🎥 ${escapeHtml(t('meal.video'))}</a>` : ''}
+          <span class="feedback-label">${escapeHtml(t('meal.feedback'))}</span>
+          <button class="icon-btn btn-sm" data-feedback="5"
+                  data-meal="${escapeHtml(name)}" data-day="${escapeHtml(day.day || '')}"
+                  aria-label="Liked it">👍</button>
+          <button class="icon-btn btn-sm" data-feedback="2"
+                  data-meal="${escapeHtml(name)}" data-day="${escapeHtml(day.day || '')}"
+                  aria-label="Did not like it">👎</button>
+        </div>
+      </div>`;
+  }
+
+  async function sendFeedback(btn) {
+    const restore = busyButton(btn, '');
+    try {
+      await postJSON('/feedback', {
+        user_id: state.userId,
+        meal_name: btn.dataset.meal,
+        day: btn.dataset.day,
+        rating: Number(btn.dataset.feedback),
+        liked: Number(btn.dataset.feedback) >= 4,
+      }, { userId: state.userId });
+      toast.success(t('meal.feedbackSent'));
+      // Lock the pair so a rating can't be double-sent by an impatient tap.
+      btn.closest('.meal-actions').querySelectorAll('[data-feedback]')
+        .forEach((b) => { b.disabled = true; });
+      btn.classList.add('feedback-chosen');
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      restore();
+      if (btn.classList.contains('feedback-chosen')) btn.disabled = true;
+    }
+  }
+
+  function metric(value, unit, label, extra = '') {
+    return `<div class="metric-card">
+      <div class="metric-value">${escapeHtml(String(value ?? '—'))}<span class="metric-unit">${escapeHtml(unit)}</span></div>
+      <div class="metric-label">${escapeHtml(label)} ${extra}</div>
+    </div>`;
+  }
+
+  function macroPill(value, unit, label = '') {
+    if (value === undefined || value === null) return '';
+    return `<span class="macro-pill">
+      <strong>${escapeHtml(String(round1(value)))}${escapeHtml(unit)}</strong>
+      ${label ? `<span>${escapeHtml(label)}</span>` : ''}
+    </span>`;
+  }
+
+  function sumMealField(meals, field) {
+    return MEAL_SLOTS.reduce((acc, s) => acc + (Number(meals?.[s.key]?.[field]) || 0), 0);
+  }
+
+  function round1(v) {
+    const n = Number(v);
+    return Number.isFinite(n) ? Math.round(n * 10) / 10 : '—';
+  }
+}
+
+/* ── Instant Meal Swap Modal ─────────────────────────────────────────── */
+
+async function openSwapModal(slot, meal, day, onSwapCompleted) {
+  const existing = document.getElementById('swapMealModal');
+  if (existing) existing.remove();
+
+  const backdrop = document.createElement('div');
+  backdrop.id = 'swapMealModal';
+  backdrop.className = 'modal-backdrop';
+  backdrop.innerHTML = `
+    <div class="modal-card" style="max-width:600px;width:95%;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <h3 style="margin:0;font-size:1.15rem;display:flex;align-items:center;gap:6px;">
+          <span>🔄</span> Swap Dish: <span style="color:var(--primary);">${escapeHtml(meal.name || meal.dish || '')}</span>
+        </h3>
+        <button type="button" id="closeSwapModal" style="background:none;border:none;font-size:1.4rem;color:var(--text-muted);cursor:pointer;line-height:1;">&times;</button>
+      </div>
+      <p style="font-size:0.825rem;color:var(--text-muted);margin:0 0 14px;">
+        Select an authentic macro-equivalent alternative calibrated to your ${escapeHtml((slot.key || '').replace(/_/g, ' '))} calorie and protein targets:
+      </p>
+
+      <div id="swapAlternativesList" style="display:flex;flex-direction:column;gap:10px;margin-bottom:14px;">
+        <div style="text-align:center;padding:24px;color:var(--text-muted);">Finding chef & clinical alternatives…</div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+        <button type="button" id="cancelSwapBtn" class="btn btn-secondary btn-sm">Cancel</button>
+      </div>
+    </div>
+  `;
+
+  document.body.appendChild(backdrop);
+  const close = () => backdrop.remove();
+  backdrop.querySelector('#closeSwapModal').addEventListener('click', close);
+  backdrop.querySelector('#cancelSwapBtn').addEventListener('click', close);
+  backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
+
+  const listContainer = backdrop.querySelector('#swapAlternativesList');
+
+  try {
+    const res = await postJSON('/generate-meal-plan/swap-meal', {
+      user_id: state.userId,
+      day: day.day || 'Day',
+      slot: slot.key,
+      current_dish: meal.name || meal.dish || '',
+      diet_type: state.preferenceProfile?.diet_type || 'Vegetarian'
+    });
+
+    const alternatives = res?.alternatives || [];
+    if (!alternatives.length) {
+      listContainer.innerHTML = '<p class="text-muted" style="text-align:center;">No direct alternatives found for this slot.</p>';
+      return;
+    }
+
+    listContainer.innerHTML = '';
+    alternatives.forEach((alt) => {
+      const card = document.createElement('div');
+      card.className = 'swap-card';
+      card.style.cssText = 'border:1px solid var(--border-subtle);border-radius:8px;padding:12px;background:var(--bg-subtle);display:flex;justify-content:space-between;align-items:center;gap:12px;transition:all 0.2s ease;';
+      const dishTitle = alt.name || alt.dish_name || 'Alternative Dish';
+      card.innerHTML = `
+        <div style="flex:1;min-width:0;">
+          <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap;">
+            <strong style="font-size:0.95rem;color:var(--text-heading);">${escapeHtml(dishTitle)}</strong>
+            <span style="font-size:0.7rem;padding:2px 6px;border-radius:4px;background:var(--bg-card);border:1px solid var(--border-subtle);color:var(--text-muted);">
+              ${escapeHtml(alt.glycemic_impact || 'Low-to-Moderate GI')}
+            </span>
+          </div>
+          ${alt.why_swap ? `<p style="font-size:0.775rem;color:var(--primary);margin:0 0 6px;font-style:italic;">✨ ${escapeHtml(alt.why_swap)}</p>` : ''}
+          <div style="font-size:0.775rem;color:var(--text-secondary);display:flex;gap:12px;flex-wrap:wrap;">
+            <span>🔥 <strong>${alt.calories}</strong> kcal</span>
+            <span>🍗 <strong>${alt.protein_g}g</strong> protein</span>
+            <span>🌾 <strong>${alt.carbs_g}g</strong> carbs</span>
+            <span>🥑 <strong>${alt.fat_g}g</strong> fat</span>
+          </div>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm pick-swap-btn" style="white-space:nowrap;font-size:0.8rem;">
+          Select Dish
+        </button>
+      `;
+
+      card.querySelector('.pick-swap-btn').addEventListener('click', () => {
+        meal.name = dishTitle;
+        meal.dish = dishTitle;
+        meal.calories = alt.calories;
+        meal.protein_g = alt.protein_g;
+        meal.carbs_g = alt.carbs_g;
+        meal.fat_g = alt.fat_g;
+        if (alt.ingredients && alt.ingredients.length) {
+          meal.ingredients = alt.ingredients;
+        }
+        toast.success(`Swapped dish with ${dishTitle}!`);
+        close();
+        if (typeof onSwapCompleted === 'function') onSwapCompleted();
+      });
+
+      listContainer.appendChild(card);
+    });
+
+  } catch (err) {
+    listContainer.innerHTML = `<div class="alert alert-danger">Failed to fetch swaps: ${escapeHtml(err.message)}</div>`;
+  }
+}
