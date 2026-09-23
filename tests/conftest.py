@@ -50,6 +50,10 @@ def auth_user():
         )
         assert resp.status_code == 201, resp.text
         body = resp.json()
+        # Signup also sets the HttpOnly session cookie (audit item 18) and
+        # TestClient keeps it. Cleared so that a test asserting 401 is really
+        # testing the header it passed, not a cookie it forgot it had.
+        client.cookies.clear()
         return body["user"]["id"], {"Authorization": f"Bearer {body['access_token']}"}
 
     return _make

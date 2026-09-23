@@ -13,8 +13,10 @@
 import { state } from './state.js';
 import { t, getUILanguage, setUILanguage, UI_LANGUAGES } from './i18n.js';
 import { warmUpVoices } from './voice-input.js';
-import { escapeHtml } from './api.js';
-import { isAuthenticated, getCurrentUser, clearAuthSession, getUserId } from './session.js';
+import { escapeHtml, postJSON, getJSON } from './api.js';
+import {
+  isAuthenticated, getCurrentUser, clearAuthSession, getUserId, setAuthSession,
+} from './session.js';
 
 import { renderAuth } from './steps/auth-view.js';
 import { renderOnboarding } from './steps/onboarding-wizard.js';
@@ -173,7 +175,17 @@ export function goToStep(id) {
 
 window.__goToStep = goToStep;
 
-export function handleLogout() {
+export async function handleLogout() {
+  // Tell the server first. This used to clear local state only — which is how
+  // "logout" could leave a valid token behind for the rest of its life. The
+  // endpoint now revokes this session's token and clears the session cookie;
+  // if the call fails we still clear locally, because the user asked to be
+  // signed out of this browser and that part is ours to honour.
+  try {
+    await postJSON('/api/auth/logout', {}, { throwOnError: true, silent: true });
+  } catch (err) {
+    console.warn('[auth] logout call failed; clearing this browser anyway:', err);
+  }
   clearAuthSession();
   state.step = 0;
   state.userId = getUserId();
@@ -518,6 +530,33 @@ renderChrome();
 initSidebar();
 renderCurrentStep();
 warmUpVoices();
+restoreSession();
+
+/**
+ * Re-establish the session from the HttpOnly cookie after a reload.
+ *
+ * The access token is no longer kept in localStorage (audit item 18), so this
+ * page starts with no token in memory — the cookie is what carries the session.
+ * The cached user record in localStorage is a convenience for the first paint,
+ * not proof of anything, so ask the server who the caller actually is: a 401
+ * means the cookie is gone or expired and the cached record is stale, and
+ * showing a signed-in interface on top of a dead session would just produce a
+ * screen full of failed requests.
+ */
+async function restoreSession() {
+  if (!isAuthenticated()) return;
+  const me = await getJSON('/api/auth/me', { silent: true });
+  if (me && me.id) {
+    setAuthSession(null, me);
+    renderChrome();
+    initSidebar();
+    return;
+  }
+  clearAuthSession();
+  renderChrome();
+  initSidebar();
+  renderCurrentStep();
+}
 
 /* ── Connection state ──────────────────────────────────────────────── */
 

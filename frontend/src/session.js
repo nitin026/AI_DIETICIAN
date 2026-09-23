@@ -1,25 +1,52 @@
 /**
  * src/session.js
- * User session and authentication state manager.
- * Stores JWT authentication tokens, user account info, and session persistence.
+ * ==============
+ *
+ * User session state.
+ *
+ * The access token used to be written to `localStorage`, where it survived
+ * restarts and where any script running on the page could read it. That is the
+ * standard XSS-exfiltration target: one injected script and the attacker walks
+ * away with a token good for a fortnight against an account holding diagnoses
+ * and medication lists.
+ *
+ * The token now lives in a module variable and nowhere else. What persists a
+ * login across reloads is the `HttpOnly` session cookie the server sets at
+ * login and signup — the browser attaches it automatically and script cannot
+ * read it, so there is nothing on this page for an injected script to steal.
+ *
+ * The non-secret parts of the session (display name, user id, onboarding flag)
+ * are still cached in `localStorage`, because they are not credentials and
+ * having them avoids a round trip before the first paint. `restoreSession()`
+ * asks the server who the caller actually is; the cache is a convenience, never
+ * an authority.
  */
 
-const TOKEN_KEY = 'aiDietitian.authToken';
 const USER_KEY = 'aiDietitian.user';
 const STORAGE_KEY = 'aiDietitian.userId';
+/** Removed in favour of the HttpOnly cookie; cleared on sight. */
+const LEGACY_TOKEN_KEY = 'aiDietitian.authToken';
 
 let memoryToken = null;
 let memoryUser = null;
 
-export function getAuthToken() {
-  if (memoryToken) return memoryToken;
+/**
+ * Any token left by a previous version is deleted, not adopted. Carrying it
+ * forward would preserve exactly the exposure this change removes.
+ */
+function dropLegacyToken() {
   try {
-    const token = window.localStorage.getItem(TOKEN_KEY);
-    memoryToken = token;
-    return token;
+    window.localStorage.removeItem(LEGACY_TOKEN_KEY);
   } catch {
-    return null;
+    // Storage unavailable (private mode, blocked cookies) — nothing to remove.
   }
+}
+dropLegacyToken();
+
+export function getAuthToken() {
+  // Null after a reload, and that is correct: the cookie authenticates the
+  // request, so callers must not treat a missing token as "logged out".
+  return memoryToken;
 }
 
 export function getCurrentUser() {
@@ -37,14 +64,10 @@ export function getCurrentUser() {
 }
 
 export function setAuthSession(token, user) {
-  memoryToken = token;
+  memoryToken = token || null;
   memoryUser = user;
+  dropLegacyToken();
   try {
-    if (token) {
-      window.localStorage.setItem(TOKEN_KEY, token);
-    } else {
-      window.localStorage.removeItem(TOKEN_KEY);
-    }
     if (user) {
       window.localStorage.setItem(USER_KEY, JSON.stringify(user));
       if (user.id) {
@@ -61,7 +84,7 @@ export function setAuthSession(token, user) {
 export function updateCurrentUser(updates) {
   const current = getCurrentUser() || {};
   const merged = { ...current, ...updates };
-  setAuthSession(getAuthToken(), merged);
+  setAuthSession(memoryToken, merged);
   return merged;
 }
 
@@ -69,16 +92,24 @@ export function clearAuthSession() {
   memoryToken = null;
   memoryUser = null;
   try {
-    window.localStorage.removeItem(TOKEN_KEY);
     window.localStorage.removeItem(USER_KEY);
     window.localStorage.removeItem(STORAGE_KEY);
+    window.localStorage.removeItem(LEGACY_TOKEN_KEY);
   } catch {
     // ignore
   }
 }
 
+/**
+ * Whether this browser believes it has a session.
+ *
+ * Deliberately does not require an in-memory token: after a reload there is
+ * none, and the cookie is what carries the session. The server is the only
+ * thing that can actually answer this — `/api/auth/me` returning 401 is what
+ * proves a session is gone.
+ */
 export function isAuthenticated() {
-  return Boolean(getAuthToken() && getCurrentUser());
+  return Boolean(getCurrentUser());
 }
 
 export function getUserId() {

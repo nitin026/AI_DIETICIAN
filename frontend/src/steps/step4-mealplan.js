@@ -199,6 +199,50 @@ export function renderMealPlan(root) {
       panel.querySelectorAll('[data-feedback]').forEach((btn) =>
         btn.addEventListener('click', () => sendFeedback(btn)));
 
+      // Recipe steps are fetched for one dish when the reader asks. The plan
+      // ships none, because generating 35 recipes up front costs more tokens
+      // than everything else in the plan and the provider budget is what
+      // decides whether a plan gets generated at all.
+      panel.querySelectorAll('.recipe-btn').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const slotKey = btn.dataset.slot;
+          const mealObj = meals[slotKey];
+          const host = panel.querySelector(`.recipe-host[data-slot="${slotKey}"]`);
+          if (!mealObj || !host) return;
+
+          const done = busyButton(btn, t('meal.loadingMethod'));
+          try {
+            const resp = await postJSON('/generate-meal-plan/recipe', {
+              dish_name: mealObj.name,
+              ingredients: mealObj.ingredients || [],
+              portions_g: mealObj.portions_g || {},
+              cooking_skill: state.preferenceProfile?.cooking_skill || 'intermediate',
+              regional_cuisine: state.preferenceProfile?.regional_cuisine || 'pan_indian',
+            });
+            if (resp && resp.available && resp.steps.length) {
+              mealObj.recipe_steps = resp.steps;
+              host.innerHTML = `
+                <div class="expandable open">
+                  <div class="expandable-header" role="button" tabindex="0">
+                    <span>👩‍🍳 ${escapeHtml(t('meal.method'))}</span><span>▼</span>
+                  </div>
+                  <div class="expandable-body">
+                    <ol class="recipe-steps">${resp.steps.map((step) =>
+                      `<li>${escapeHtml(step)}</li>`).join('')}</ol>
+                  </div>
+                </div>`;
+              host.querySelector('.expandable-header').addEventListener('click', (e) =>
+                e.currentTarget.parentElement.classList.toggle('open'));
+              btn.remove();
+            } else {
+              toast(resp?.reason || t('meal.methodUnavailable'), 'warning');
+            }
+          } finally {
+            done();
+          }
+        });
+      });
+
       panel.querySelectorAll('.swap-dish-btn').forEach((btn) => {
         btn.addEventListener('click', () => {
           const slotKey = btn.dataset.slot;
@@ -284,6 +328,13 @@ export function renderMealPlan(root) {
           </div>
         ` : ''}
 
+        ${(meal.substitutions || []).length ? `
+          <div class="meal-note">
+            <strong>${escapeHtml(t('meal.substituted'))}</strong>
+            ${meal.substitutions.map((sub) =>
+              `<span>${escapeHtml(`${sub.original} → ${sub.substitute}`)}</span>`).join('')}
+          </div>` : ''}
+
         ${ingredients.length ? `
           <div class="meal-section">
             <strong class="meal-section-label">${escapeHtml(t('meal.ingredients'))}</strong>
@@ -295,21 +346,27 @@ export function renderMealPlan(root) {
             }).join('')}</div>
           </div>` : ''}
 
-        ${steps.length ? `
-          <div class="expandable">
-            <div class="expandable-header" role="button" tabindex="0">
-              <span>👩‍🍳 ${escapeHtml(t('meal.method'))}</span><span>▼</span>
-            </div>
-            <div class="expandable-body">
-              <ol class="recipe-steps">${steps.map((s) =>
-                `<li>${escapeHtml(s)}</li>`).join('')}</ol>
-            </div>
-          </div>` : ''}
+        <div class="recipe-host" data-slot="${slot.key}">
+          ${steps.length ? `
+            <div class="expandable">
+              <div class="expandable-header" role="button" tabindex="0">
+                <span>👩‍🍳 ${escapeHtml(t('meal.method'))}</span><span>▼</span>
+              </div>
+              <div class="expandable-body">
+                <ol class="recipe-steps">${steps.map((s) =>
+                  `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+              </div>
+            </div>` : ''}
+        </div>
 
         <div class="meal-actions">
           <button type="button" class="btn btn-secondary btn-sm swap-dish-btn" data-slot="${slot.key}">
             🔄 Swap Dish
           </button>
+          ${steps.length ? '' : `
+            <button type="button" class="btn btn-secondary btn-sm recipe-btn" data-slot="${slot.key}">
+              👩‍🍳 ${escapeHtml(t('meal.showMethod'))}
+            </button>`}
           ${meal.youtube_url ? `<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
               href="${escapeHtml(meal.youtube_url)}">🎥 ${escapeHtml(t('meal.video'))}</a>` : ''}
           <span class="feedback-label">${escapeHtml(t('meal.feedback'))}</span>

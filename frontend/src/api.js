@@ -32,13 +32,24 @@ function timeoutFor(endpoint) {
   return endpoint.includes('/generate-meal-plan') ? LONG_TIMEOUT : DEFAULT_TIMEOUT;
 }
 
-/** Headers attached to every request. */
+/**
+ * Headers attached to every request.
+ *
+ * `X-User-Id` used to be sent here and used to be *believed* by the server —
+ * that was the authentication hole in audit item 1. It stopped being a
+ * credential then; it is no longer sent at all, because a header the server
+ * ignores only invites someone to start trusting it again.
+ *
+ * The bearer token is sent when this page still has one in memory. After a
+ * reload it does not, and the request authenticates with the HttpOnly session
+ * cookie instead — which is the whole point of keeping the token out of
+ * localStorage.
+ */
 function sessionHeaders(extra = {}) {
-  const headers = { 'X-User-Id': getUserId(), ...extra };
+  const headers = { ...extra };
   const token = getAuthToken();
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
-    headers['X-Auth-Token'] = token;
   }
   return headers;
 }
@@ -143,6 +154,11 @@ async function request(endpoint, init, opts = {}) {
     const res = await fetch(url, {
       ...init,
       headers: sessionHeaders(init.headers),
+      // The session cookie is HttpOnly, so it is the only thing carrying the
+      // session after a reload. This is fetch's default for same-origin, and
+      // stating it means moving the frontend to another origin fails loudly
+      // rather than silently logging everybody out.
+      credentials: 'same-origin',
       signal: opts.signal ?? controller.signal,
     });
     if (!res.ok) throw await toHttpError(res);

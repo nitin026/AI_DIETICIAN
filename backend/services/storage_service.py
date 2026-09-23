@@ -48,6 +48,12 @@ def _model_to_dict(obj: Any) -> dict[str, Any]:
     return data
 
 
+#: Rows returned by list_records when the caller does not say otherwise.
+#: Large enough that no current screen truncates, small enough that one
+#: long-lived account cannot make a request arbitrarily expensive.
+DEFAULT_RECORD_LIMIT = 500
+
+
 class SqlStorage:
     """Thread-safe scoped-session adapter for profile and append/list operations."""
 
@@ -95,7 +101,27 @@ class SqlStorage:
         finally:
             SessionLocal.remove()
 
-    def list_records(self, collection: str, user_id: str | None = None) -> list[dict[str, Any]]:
+    def list_records(
+        self,
+        collection: str,
+        user_id: str | None = None,
+        limit: int | None = DEFAULT_RECORD_LIMIT,
+        newest_first: bool = False,
+    ) -> list[dict[str, Any]]:
+        """
+        Records from one collection, oldest first, bounded by `limit`.
+
+        This had no limit at all. Every caller loaded a user's entire history
+        into memory and serialised it: `GET /chat/history/{id}` returned every
+        message ever sent, and the clinic dashboard did the same for every
+        patient on the roster on every page load. Nothing breaks at a hundred
+        rows; it degrades quietly and then, one day, does not.
+
+        `limit` keeps the *most recent* rows -- the useful end of the history --
+        while still returning them oldest-first, because callers read them as a
+        conversation. Pass `limit=None` deliberately if you really need all of
+        them.
+        """
         model = MODEL_BY_COLLECTION.get(collection)
         if model is None:
             raise ValueError(f"Unknown storage collection: {collection}")
@@ -104,9 +130,18 @@ class SqlStorage:
             stmt = select(model)
             if user_id and hasattr(model, "user_id"):
                 stmt = stmt.where(model.user_id == user_id)
-            if hasattr(model, "created_at"):
-                stmt = stmt.order_by(model.created_at)
-            return [_model_to_dict(obj) for obj in session.execute(stmt).scalars().all()]
+
+            ordered = hasattr(model, "created_at")
+            if ordered:
+                # Sort descending to take the newest rows, then flip back below.
+                stmt = stmt.order_by(model.created_at.desc(), model.id.desc())
+            if limit is not None:
+                stmt = stmt.limit(max(1, int(limit)))
+
+            rows = [_model_to_dict(obj) for obj in session.execute(stmt).scalars().all()]
+            if ordered and not newest_first:
+                rows.reverse()
+            return rows
         finally:
             SessionLocal.remove()
 

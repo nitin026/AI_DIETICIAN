@@ -94,6 +94,10 @@ const STRINGS = {
     'common.hideDetails': 'Hide calculation',
     'common.perDay': 'per day',
     'common.upperLimit': 'upper limit',
+    'meal.substituted': 'Swapped to fit your budget:',
+    'meal.showMethod': 'Show method',
+    'meal.loadingMethod': 'Writing the steps…',
+    'meal.methodUnavailable': 'Cooking steps could not be generated right now.',
     'common.safetyNote': 'Safety note',
     'common.cappedAtUL': 'Capped at the tolerable upper intake level',
 
@@ -387,6 +391,10 @@ const STRINGS = {
     'common.hideDetails': 'गणना छिपाएँ',
     'common.perDay': 'रोज़',
     'common.upperLimit': 'अधिकतम सीमा',
+    'meal.substituted': 'आपके बजट के अनुसार बदला गया:',
+    'meal.showMethod': 'विधि दिखाएँ',
+    'meal.loadingMethod': 'विधि लिखी जा रही है…',
+    'meal.methodUnavailable': 'अभी विधि तैयार नहीं हो सकी।',
     'common.safetyNote': 'सुरक्षा सूचना',
     'common.cappedAtUL': 'सुरक्षित ऊपरी सीमा पर सीमित',
 

@@ -78,15 +78,38 @@ without a token. Adding a route to the allowlist should be a reviewed decision.
 origin. It was `["*"]`, which with credentials in play let any site drive this
 API using a logged-in user's browser. Set it to your deployed frontend origin.
 
+## Sessions
+
+- **Logout revokes.** Every token carries a `jti`; `POST /api/auth/logout` writes
+  it to the `revoked_tokens` table and both `get_current_user` and
+  `current_user_id` check that table, so a logged-out token reaches no endpoint.
+  Only the token the request was made with is revoked — other devices stay
+  signed in. Rows are purged once the token they name has expired anyway.
+- **Access tokens last a day**, not a fortnight. Revocation is a denylist and is
+  only as available as the database, so the token's own lifetime is the backstop
+  on how long a token nobody managed to revoke stays usable.
+- **The browser authenticates with an `HttpOnly` cookie**
+  (`ai_dietitian_session`, `SameSite=Strict`, `Secure` when `COOKIE_SECURE=1`).
+  The frontend no longer writes the token to `localStorage`; it keeps it in
+  memory for the life of the page and lets the cookie carry the session across
+  reloads. `SameSite=Strict` is what makes cookie auth safe here without a CSRF
+  token — the frontend is served by this same application, so no legitimate
+  cross-site request needs the cookie.
+- **Login is rate limited**, per account and per client address, in
+  `services/login_throttle.py`. The check runs before the password is verified,
+  so a locked-out caller does not still cost a bcrypt hash per attempt.
+
 ## Known gaps
 
 These are tracked but **not** fixed. Do not read this file as a clean bill of health.
 
-- **Logout is client-side only.** `/api/auth/logout` returns a message; the
-  14-day token stays valid. There is no `jti` claim and no revocation list, so a
-  leaked token cannot be withdrawn. Needs short-lived access tokens plus a
-  refresh flow.
-- **Tokens live in `localStorage`**, so any XSS exfiltrates them. They belong in
-  an `HttpOnly; Secure; SameSite=Strict` cookie.
-- **No rate limiting** on `/api/auth/login`, so password guessing is unthrottled.
+- **The login throttle is in-process.** It resets on restart and is not shared
+  between instances. Behind more than one worker this needs to move to Redis or
+  to the proxy.
+- **Revocation depends on the database.** If it is unreachable, the request
+  fails closed (401) — but a denylist is still weaker than short access tokens
+  plus a refresh flow, which is the real fix.
+- **An XSS can still use the session while the page is open.** It cannot read
+  the cookie or steal a token that outlives the page, but it can make requests
+  as the user. Content Security Policy is the missing control.
 - **No audit log.** Clinician reads of patient records are not recorded.

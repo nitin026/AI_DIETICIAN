@@ -34,7 +34,15 @@ def client():
 
 
 def test_glucose_curve_sequencing_blunts_peak():
-    # Standard meal with 60g carbs, 6g fiber, 18g protein, 12g fat
+    """
+    Sequencing flattens the curve, and by an amount the meal can justify.
+
+    The absolute thresholds this test used to assert (>10 mg/dL, >=25%) were
+    reading back the hardcoded `sequenced_reduction = 0.34` that audit item 17
+    removed. They were not measuring the model; they were measuring a constant.
+    What is asserted now is the direction, the shape, and that the claimed
+    effect stays inside the range the cited trials actually report.
+    """
     result = simulate_glucose_curve(
         carbs_g=60.0,
         fiber_g=6.0,
@@ -44,8 +52,10 @@ def test_glucose_curve_sequencing_blunts_peak():
     )
     assert result["fasting_baseline_mg_dl"] == 95.0
     assert result["standard_peak_mg_dl"] > result["sequenced_peak_mg_dl"]
-    assert result["peak_reduction_mg_dl"] > 10.0
-    assert result["peak_reduction_pct"] >= 25.0
+    assert result["peak_reduction_mg_dl"] > 0
+    assert 0.05 <= result["model_assumptions"]["sequencing_peak_reduction"] <= 0.40
+    assert result["model_assumptions"]["sequencing_reduction_basis"]
+    assert result["model_assumptions"]["disclaimer"]
     assert len(result["curves"]["standard"]) == len(result["curves"]["sequenced"])
     assert len(result["sequencing_protocol"]) == 3
 

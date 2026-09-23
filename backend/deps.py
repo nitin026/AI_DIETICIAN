@@ -2,8 +2,13 @@
 backend/deps.py
 Request-scoped identity, authentication and authorization for the API.
 
-Authentication is by signed JWT only, supplied as `Authorization: Bearer <token>`
-or `X-Auth-Token`.
+Authentication is by signed JWT only, supplied as `Authorization: Bearer <token>`,
+`X-Auth-Token`, or the `ai_dietitian_session` cookie that the browser client
+uses. The cookie is `HttpOnly`, so script running in the page cannot read it.
+
+A token is accepted only if its signature is valid, it has not expired, and its
+`jti` is not on the revocation list — logging out puts it there, which is what
+makes `POST /api/auth/logout` mean something.
 
 SECURITY NOTE
 -------------
@@ -22,12 +27,16 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, status
+from fastapi import Cookie, Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from backend.models.db_models import User
 from backend.services.auth_service import decode_access_token
 from backend.services.database import get_db
+from backend.services.token_service import is_revoked
+
+#: Name of the HttpOnly session cookie the browser client authenticates with.
+SESSION_COOKIE = "ai_dietitian_session"
 
 USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.:@-]{6,64}$")
 BLOCKED_USER_IDS = {
@@ -54,6 +63,11 @@ _INVALID_TOKEN = HTTPException(
     detail="Invalid or expired authentication token. Please log in again.",
     headers={"WWW-Authenticate": "Bearer"},
 )
+_REVOKED_TOKEN = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="This session has been logged out. Please log in again.",
+    headers={"WWW-Authenticate": "Bearer"},
+)
 
 
 def validate_user_id(value: str) -> str:
@@ -73,8 +87,17 @@ def validate_user_id(value: str) -> str:
     return candidate
 
 
-def extract_token_from_header(auth_header: str | None, x_auth_token: str | None) -> str | None:
-    """Extract a raw JWT from the Authorization header or X-Auth-Token."""
+def extract_token_from_header(
+    auth_header: str | None,
+    x_auth_token: str | None,
+    session_cookie: str | None = None,
+) -> str | None:
+    """
+    Extract a raw JWT from a header or the session cookie.
+
+    Headers are checked first so an API client's explicit credential always
+    wins over whatever cookie the browser happened to send.
+    """
     if auth_header:
         parts = auth_header.strip().split()
         if len(parts) == 2 and parts[0].lower() == "bearer":
@@ -83,27 +106,32 @@ def extract_token_from_header(auth_header: str | None, x_auth_token: str | None)
             return parts[0]
     if x_auth_token:
         return x_auth_token.strip()
+    if session_cookie:
+        return session_cookie.strip()
     return None
 
 
 async def get_current_user(
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     x_auth_token: Optional[str] = Header(default=None, alias="X-Auth-Token"),
+    session_cookie: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE),
     db: Session = Depends(get_db),
 ) -> User:
     """
     FastAPI dependency: resolve and authenticate the active User from a JWT.
 
-    Raises 401 when there is no token, the token is invalid or expired, or the
-    subject no longer maps to an active account.
+    Raises 401 when there is no token, the token is invalid, expired or revoked,
+    or the subject no longer maps to an active account.
     """
-    token = extract_token_from_header(authorization, x_auth_token)
+    token = extract_token_from_header(authorization, x_auth_token, session_cookie)
     if not token:
         raise _UNAUTHENTICATED
 
     payload = decode_access_token(token)
     if not payload or "sub" not in payload:
         raise _INVALID_TOKEN
+    if is_revoked(db, payload.get("jti")):
+        raise _REVOKED_TOKEN
 
     user = db.get(User, payload["sub"])
     if not user or not user.is_active:
@@ -118,21 +146,26 @@ async def get_current_user(
 async def current_user_id(
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     x_auth_token: Optional[str] = Header(default=None, alias="X-Auth-Token"),
+    session_cookie: Optional[str] = Cookie(default=None, alias=SESSION_COOKIE),
+    db: Session = Depends(get_db),
 ) -> str:
     """
     FastAPI dependency: the authenticated caller's user id.
 
-    Cheaper than `get_current_user` — it trusts the signature without a database
-    round-trip. Use it when you only need the id; use `get_current_user` when you
-    need the account record or its role.
+    Lighter than `get_current_user` — it does not load the account record — but
+    it does check the revocation list, because a logged-out token must not be
+    able to reach *any* endpoint. Use `get_current_user` when you need the
+    account itself or its role.
     """
-    token = extract_token_from_header(authorization, x_auth_token)
+    token = extract_token_from_header(authorization, x_auth_token, session_cookie)
     if not token:
         raise _UNAUTHENTICATED
 
     payload = decode_access_token(token)
     if not payload or "sub" not in payload:
         raise _INVALID_TOKEN
+    if is_revoked(db, payload.get("jti")):
+        raise _REVOKED_TOKEN
     return str(payload["sub"])
 
 

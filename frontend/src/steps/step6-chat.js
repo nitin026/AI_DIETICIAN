@@ -18,6 +18,7 @@
 //     server-side, so a Hindi answer is never read out by an English voice.
 
 import { postJSON, postFileWithData, escapeHtml, toast } from '../api.js';
+import { renderMarkdown } from '../markdown.js';
 import { state } from '../state.js';
 import { emptyState, errorState } from '../ui.js';
 import { t } from '../i18n.js';
@@ -436,7 +437,13 @@ export function renderChat(root) {
     state.chatMessages.forEach((msg) => {
       const bubble = document.createElement('div');
       bubble.className = `chat-bubble ${msg.role === 'user' ? 'user' : 'assistant'}`;
-      bubble.innerHTML = escapeHtml(msg.content).replace(/\n/g, '<br>');
+      // The assistant writes Markdown. Rendering it as escaped text with <br>
+      // showed the reader literal asterisks and hyphens — including on the
+      // "**Health warning:**" line the backend prepends, which is the one line
+      // in the conversation that most needs to look like a warning.
+      // renderMarkdown escapes before it does anything else, so a user's own
+      // turn goes through the same path safely.
+      bubble.innerHTML = renderMarkdown(msg.content);
       messagesDiv.appendChild(bubble);
     });
     messagesDiv.scrollTop = messagesDiv.scrollHeight;

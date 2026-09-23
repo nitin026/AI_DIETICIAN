@@ -43,6 +43,6 @@ async def voice_assistant(
     payload = request.model_dump()
     payload["user_id"] = assert_can_access(request.user_id, auth_id)
     try:
-        return handle_voice_query(payload)
+        return await handle_voice_query(payload)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

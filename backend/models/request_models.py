@@ -230,7 +230,9 @@ class AdherenceLogRequest(BaseModel):
 
 
 class AnalyticsRequest(UserContextPayload):
-    nutrient_intake: Optional[dict[str, Any]] = None
+    #: Measured or logged intake to score against the derived targets. Declared
+    #: twice; the second declaration simply shadowed the first, so removing it
+    #: changes nothing about the schema.
     nutrient_intake: Optional[dict[str, Any]] = None
 
 

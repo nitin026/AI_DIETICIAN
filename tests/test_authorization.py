@@ -48,7 +48,16 @@ def client():
 
 
 def _new_user(client: TestClient) -> tuple[str, dict]:
-    """Register a user, returning (user_id, auth headers)."""
+    """
+    Register a user, returning (user_id, auth headers).
+
+    The signup response now also sets the HttpOnly session cookie the browser
+    client authenticates with (audit item 18). TestClient keeps cookies between
+    requests, so it is cleared here: these tests are about what a *header*
+    proves, and a lingering cookie would authenticate the requests that are
+    supposed to arrive with no credential at all — turning every negative test
+    in this file green for the wrong reason.
+    """
     email = f"authtest_{uuid.uuid4().hex[:10]}@example.com"
     resp = client.post(
         "/api/auth/signup",
@@ -56,6 +65,7 @@ def _new_user(client: TestClient) -> tuple[str, dict]:
     )
     assert resp.status_code == 201, resp.text
     body = resp.json()
+    client.cookies.clear()
     return body["user"]["id"], {"Authorization": f"Bearer {body['access_token']}"}
 
 

@@ -505,12 +505,10 @@ class MealPlannerAgent:
         daily_targets: dict,
         preferences: PreferenceProfile,
     ) -> dict:
+        # Energy is the only target this needs: the macros now follow from the
+        # food (see _nutrition_fields), so the protein / carb / fat / fibre
+        # locals that used to be split by `share` have no reader left.
         calories = float(daily_targets.get("calories") or 1800)
-        protein = float(daily_targets.get("protein_g") or 70)
-        carbs = float(daily_targets.get("carbs_g") or 230)
-        fat = float(daily_targets.get("fat_g") or 55)
-        fiber = float(daily_targets.get("fiber_g") or 25)
-        water = float(daily_targets.get("water_ml") or 2500)
         shares = MEAL_ENERGY_SHARES
         terms = self.exclusion_terms(preferences)
         day: dict = {"day": day_name}
@@ -526,10 +524,9 @@ class MealPlannerAgent:
                 continue
 
             name, ingredients = chosen
-            normalized_ingredients = [
-                normalize_ingredient_for_budget(item, preferences.budget.value, preferences.dietary_preference.value)
-                for item in ingredients
-            ]
+            name, normalized_ingredients, substitutions = self._apply_budget(
+                name, ingredients, preferences
+            )
             # Budget substitution can introduce an ingredient the dish name never
             # mentioned, so re-screen after normalising rather than before.
             violation = self.first_violation(name, normalized_ingredients, terms)
@@ -548,15 +545,85 @@ class MealPlannerAgent:
                 "difficulty": "easy" if preferences.cooking_skill.value == "beginner" else "moderate",
                 "estimated_cost_inr": estimated_cost,
                 "affordability_score": calculate_meal_affordability(normalized_ingredients, estimated_cost),
-                "recipe_steps": [
-                    "Use minimal oil and salt.",
-                    "Cook ingredients fresh and pair with vegetables or salad.",
-                    "Adjust portions to match hunger and prescribed targets.",
-                ],
+                "substitutions": substitutions,
+                # Generic cooking advice is not a recipe for this dish. An
+                # empty list means "not generated"; the UI offers to fetch
+                # steps for one dish on demand (POST /meal-plan/recipe).
+                "recipe_steps": [],
             }
         day["daily_totals"] = self._sum_day(day, daily_targets)
         day["grocery_recommendations"] = []
         return day
+
+    @staticmethod
+    def _apply_budget(
+        name: str, ingredients: list[str], preferences: PreferenceProfile
+    ) -> tuple[str, list[str], list[dict]]:
+        """
+        Substitute what the budget cannot carry, and keep the name truthful.
+
+        Budget substitution swapped ingredients but never touched the dish
+        name, so a plan offered "Paneer Paratha" made of soy chunks and "Oats
+        porridge with almonds" made of peanuts. For a reader with a peanut
+        allergy that is not a cosmetic problem, and for everyone else it is a
+        recipe that cannot be followed.
+
+        The name is rewritten where it names a swapped ingredient, and every
+        swap is recorded so the UI can say what changed and why rather than
+        presenting the substitute as the original plan.
+        """
+        budget = preferences.budget.value
+        diet = preferences.dietary_preference.value
+
+        substituted: list[str] = []
+        substitutions: list[dict] = []
+        for item in ingredients:
+            replacement = normalize_ingredient_for_budget(item, budget, diet)
+            substituted.append(replacement)
+            if replacement.strip().lower() != item.strip().lower():
+                substitutions.append({
+                    "original": item,
+                    "substitute": replacement,
+                    "reason": f"{item} is above the {budget} budget tier",
+                })
+
+        for swap in substitutions:
+            name = MealPlannerAgent._rename_for_substitute(
+                name, swap["original"], swap["substitute"]
+            )
+        return name, substituted, substitutions
+
+    @staticmethod
+    def _rename_for_substitute(name: str, original: str, substitute: str) -> str:
+        """
+        Replace an ingredient's name inside a dish name, if it appears there.
+
+        Whole words only: "Dal" must not match inside "Dalia". A name that
+        does not mention the swapped ingredient is left exactly as it was --
+        renaming on a guess would be its own kind of wrong.
+
+        Singular and plural both count. Ingredient lists and dish names
+        disagree about this constantly — the template that broke this first
+        listed "almond" and was called "Oats porridge with almonds" — and an
+        exact-word match left the name still advertising an ingredient that
+        had been swapped out, which is the whole defect this exists to fix.
+        """
+        stem = original.strip()
+        if len(stem) > 3 and stem.lower().endswith("s"):
+            stem = stem[:-1]
+        pattern = re.compile(rf"\b{re.escape(stem)}(?:es|s)?\b", re.IGNORECASE)
+        if not pattern.search(name):
+            return name
+
+        def _match_case(match: re.Match) -> str:
+            found = match.group(0)
+            if found.isupper():
+                return substitute.upper()
+            if found[:1].isupper():
+                return substitute[:1].upper() + substitute[1:]
+            return substitute
+
+        return pattern.sub(_match_case, name)
 
     @staticmethod
     def _nutrition_fields(ingredients: list[str], target_kcal: float) -> dict:
@@ -607,6 +674,7 @@ class MealPlannerAgent:
             "estimated_cost_inr": 0.0,
             "affordability_score": 0.0,
             "recipe_steps": [],
+            "substitutions": [],
             "portions_g": {},
             "nutrition_confidence": "unavailable",
             "unresolved_ingredients": [],
@@ -713,19 +781,16 @@ class MealPlannerAgent:
                 raise ValueError(f"The meal-planning model omitted required meal: {meal_key}")
             if not isinstance(meal.get("ingredients"), list) or not meal.get("name"):
                 raise ValueError(f"{meal_key} must name a dish and list its ingredients")
-            ingredients = [
-                normalize_ingredient_for_budget(
-                    str(item).strip(),
-                    preferences.budget.value,
-                    preferences.dietary_preference.value,
-                )
-                for item in meal["ingredients"]
-                if str(item).strip()
-            ]
+            name, ingredients, substitutions = self._apply_budget(
+                str(meal["name"]).strip(),
+                [str(item).strip() for item in meal["ingredients"] if str(item).strip()],
+                preferences,
+            )
             estimated_cost = estimate_meal_cost(ingredients, preferences.regional_cuisine)
             normalized[meal_key] = {
-                "name": str(meal["name"]).strip(),
+                "name": name,
                 "ingredients": ingredients,
+                "substitutions": substitutions,
                 # Macros are computed from the ingredients, not read from the
                 # model. The same rule the nutrient engine already enforces:
                 # the LLM may name the food, it may not state the numbers.
@@ -767,19 +832,16 @@ class MealPlannerAgent:
             meal = result.get(short_key, {})
             share = MEAL_ENERGY_SHARES[meal_key]
             is_snack = "snack" in meal_key
-            ingredients = [
-                normalize_ingredient_for_budget(
-                    str(item).strip(),
-                    preferences.budget.value,
-                    preferences.dietary_preference.value,
-                )
-                for item in meal.get("i", [])
-                if str(item).strip()
-            ]
+            name, ingredients, substitutions = self._apply_budget(
+                str(meal.get("n", "")).strip(),
+                [str(item).strip() for item in meal.get("i", []) if str(item).strip()],
+                preferences,
+            )
             estimated_cost = estimate_meal_cost(ingredients, preferences.regional_cuisine)
             expanded[meal_key] = {
-                "name": str(meal.get("n", "")).strip(),
+                "name": name,
                 "ingredients": ingredients,
+                "substitutions": substitutions,
                 **self._nutrition_fields(
                     ingredients, float(daily_targets.get("calories", 0)) * share
                 ),
@@ -787,7 +849,13 @@ class MealPlannerAgent:
                 "difficulty": "easy" if preferences.cooking_skill.value == "beginner" else "moderate",
                 "estimated_cost_inr": estimated_cost,
                 "affordability_score": calculate_meal_affordability(ingredients, estimated_cost),
-                "recipe_steps": ["Prepare the listed ingredients and cook to taste."],
+                # The compact prompt does not ask for steps -- they cost more
+                # tokens than the whole rest of the day (see the rate-limit
+                # arithmetic in llm_service). "Prepare the listed ingredients
+                # and cook to taste" is not a recipe; an empty list is honest,
+                # and POST /meal-plan/recipe generates real steps for one dish
+                # when the reader opens it.
+                "recipe_steps": [],
             }
         expanded["daily_totals"] = self._sum_day(expanded, daily_targets)
         expanded["grocery_recommendations"] = []

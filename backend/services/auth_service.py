@@ -9,6 +9,7 @@ import hashlib
 import hmac
 import json
 import os
+from uuid import uuid4
 import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -76,7 +77,11 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
 
 
 def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = None) -> str:
-    """Generate a signed JWT token."""
+    """
+    Generate a signed JWT carrying a unique `jti`.
+
+    The `jti` is what makes logout possible: see services/token_service.
+    """
     settings = get_settings()
     secret = settings.jwt_secret_key or os.environ.get("JWT_SECRET_KEY", "default-secret-key-1234")
     algorithm = getattr(settings, "jwt_algorithm", "HS256")
@@ -84,7 +89,14 @@ def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = 
 
     to_encode = data.copy()
     expire = datetime.now(timezone.utc) + (expires_delta or timedelta(days=days))
-    to_encode.update({"exp": int(expire.timestamp()), "iat": int(datetime.now(timezone.utc).timestamp())})
+    to_encode.update({
+        "exp": int(expire.timestamp()),
+        "iat": int(datetime.now(timezone.utc).timestamp()),
+        # A unique id per token, so that logging out can name *this* token.
+        # Without it revocation is impossible and /api/auth/logout can only
+        # report an outcome it did not produce.
+        "jti": to_encode.get("jti") or uuid4().hex,
+    })
 
     if _HAS_PYJWT:
         return jwt.encode(to_encode, secret, algorithm=algorithm)

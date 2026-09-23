@@ -5,10 +5,11 @@ import json
 from dataclasses import dataclass
 from typing import AsyncIterator
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from loguru import logger
 
+from backend.config import get_settings
 from backend.deps import assert_can_access, current_user_id
 from backend.models.request_models import ChatRequest
 from backend.models.response_models import ChatResponse
@@ -342,7 +343,9 @@ async def _prepare_turn(request: ChatRequest, user_id: str) -> _ChatTurn:
         {"user_id": user_id, "role": "user", "content": request.message},
     )
 
-    history = storage.list_records("chat_messages", user_id)[-6:]
+    history = storage.list_records(
+        "chat_messages", user_id, limit=get_settings().max_chat_history_messages
+    )[-6:]
     compact_history = _compact_chat_history(history)
     ehr_context = _build_patient_ehr_context(user_id, user_context, history)
 
@@ -556,5 +559,23 @@ async def chat_stream(
 
 
 @router.get("/history/{user_id}")
-async def chat_history(user_id: str, auth_id: str = Depends(current_user_id)) -> dict:
-    return {"messages": storage.list_records("chat_messages", assert_can_access(user_id, auth_id))}
+async def chat_history(
+    user_id: str,
+    limit: int = Query(default=200, ge=1, le=1000),
+    auth_id: str = Depends(current_user_id),
+) -> dict:
+    """
+    The most recent messages in this conversation, oldest first.
+
+    This used to return every message the account had ever sent, with no bound
+    at all. `limit` says how many, and `truncated` says whether there are more
+    -- a silently shortened history in a clinical conversation is worse than a
+    long one.
+    """
+    owner = assert_can_access(user_id, auth_id)
+    messages = storage.list_records("chat_messages", owner, limit=limit)
+    return {
+        "messages": messages,
+        "limit": limit,
+        "truncated": len(messages) == limit,
+    }

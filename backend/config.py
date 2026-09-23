@@ -75,7 +75,19 @@ class Settings(BaseSettings):
     # ── Authentication & Security ─────────────────────────────────
     jwt_secret_key: str = "ai-dietitian-production-secret-key-change-me"
     jwt_algorithm: str = "HS256"
-    jwt_access_token_expire_days: int = 14
+    # A day, not a fortnight. Revocation (services/token_service) is a denylist
+    # and is only as available as the database, so the token's own lifetime is
+    # the backstop — it bounds how long a token nobody managed to revoke stays
+    # usable. Raise it only with a refresh flow in place.
+    jwt_access_token_expire_days: int = 1
+
+    #: Mark the session cookie Secure. Leave false for local HTTP development —
+    #: a Secure cookie is simply not sent over plain HTTP — and set it in every
+    #: deployment that terminates TLS.
+    cookie_secure: bool = False
+    #: Trust X-Forwarded-For for rate-limiting identity. Only enable behind a
+    #: proxy that overwrites it; a client can otherwise forge its own bucket.
+    trust_proxy_headers: bool = False
 
     # ── Frontend Static Path ──────────────────────────────────────
     frontend_dir: str = "./frontend"
@@ -96,14 +108,19 @@ class Settings(BaseSettings):
         return [origin.strip() for origin in self.cors_allow_origins.split(",") if origin.strip()]
 
     # ── Production Readiness ──────────────────────────────────────
-    storage_path: str = "./data/app_state.json"
+    # `storage_path` described a JSON state file that this application has not
+    # used since persistence moved to SQLAlchemy; it is removed rather than left
+    # as a setting an operator could set and then wonder why nothing changed.
     # Local dev default. Point at PostgreSQL in production, e.g.
     #   DATABASE_URL=postgresql+psycopg://dietitian:secret@db:5432/dietitian
     database_url: str = "sqlite:///./data/dietitian.db"
     db_pool_size: int = 5           # PostgreSQL only
     db_max_overflow: int = 10       # PostgreSQL only
     db_echo: bool = False           # log every SQL statement
+    #: Log one line per request with method, path, status and duration.
     enable_request_logging: bool = True
+    #: Turns of conversation given to the model as context. Read by
+    #: chat_router when it loads history for a prompt.
     max_chat_history_messages: int = 16
 
     # â”€â”€ Derived helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

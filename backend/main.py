@@ -123,15 +123,24 @@ async def langsmith_trace_middleware(request: Request, call_next):
         try:
             response = await call_next(request)
         except Exception as exc:
-            run.end(outputs={
-                "error": type(exc).__name__,
-                "duration_ms": round((time.perf_counter() - start) * 1000, 2),
-            })
+            elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+            run.end(outputs={"error": type(exc).__name__, "duration_ms": elapsed_ms})
+            if settings.enable_request_logging:
+                logger.error(
+                    "{} {} -> {} in {}ms",
+                    request.method, request.url.path, type(exc).__name__, elapsed_ms,
+                )
             raise
-        run.end(outputs={
-            "status_code": response.status_code,
-            "duration_ms": round((time.perf_counter() - start) * 1000, 2),
-        })
+        elapsed_ms = round((time.perf_counter() - start) * 1000, 2)
+        run.end(outputs={"status_code": response.status_code, "duration_ms": elapsed_ms})
+        # `enable_request_logging` was a declared setting that nothing read, so
+        # turning it off changed nothing and turning it on produced nothing.
+        # The middleware already had every value such a line needs.
+        if settings.enable_request_logging:
+            logger.info(
+                "{} {} -> {} in {}ms",
+                request.method, request.url.path, response.status_code, elapsed_ms,
+            )
         return response
 
 # ── Routers ──────────────────────────────────────────────────────────────────

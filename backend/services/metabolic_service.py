@@ -27,6 +27,87 @@ from loguru import logger
 
 # ── 1. Postprandial Glycemic Excursion Simulator ─────────────────────────────
 
+#: Bounds on how much meal sequencing can plausibly cut the glucose peak.
+#: The literature reports roughly 20-40%, so the model never claims more than
+#: the best reported result nor less than a token effect.
+SEQUENCING_MAX_REDUCTION = 0.40
+SEQUENCING_MIN_REDUCTION = 0.05
+
+#: Grams of fibre, and of protein plus fat, at which the front-loading effect
+#: is saturated -- beyond this, more does not buy more delay.
+SEQUENCING_FIBER_SATURATION_G = 10.0
+SEQUENCING_PROTEIN_FAT_SATURATION_G = 35.0
+
+
+def _sequencing_benefit(
+    net_carbs: float,
+    fiber: float,
+    protein: float,
+    fat: float,
+    has_diabetes: bool,
+    has_prediabetes: bool,
+) -> float:
+    """
+    How much eating in order can plausibly cut this meal's glucose peak.
+
+    Three things govern it, and none of them is a constant:
+
+    * how much there is to eat first. Fibre and the protein/fat course are what
+      slow gastric emptying, so a plate with neither cannot be sequenced;
+    * how much carbohydrate is left to arrive afterwards. Front-loading 8 g of
+      salad ahead of 90 g of rice does less than ahead of 30 g;
+    * whether the person has impaired glucose tolerance, where every trial
+      finds the effect largest.
+
+    Returns a fraction between SEQUENCING_MIN_REDUCTION and
+    SEQUENCING_MAX_REDUCTION.
+    """
+    if net_carbs <= 0:
+        return 0.0
+
+    fiber_share = min(fiber / SEQUENCING_FIBER_SATURATION_G, 1.0)
+    protein_fat_share = min(
+        (protein + fat) / SEQUENCING_PROTEIN_FAT_SATURATION_G, 1.0
+    )
+    # Fibre is the stronger lever of the two, but both are needed for the full
+    # three-course effect the protocol describes.
+    front_loadable = 0.6 * fiber_share + 0.4 * protein_fat_share
+
+    # A large carbohydrate load dilutes what front-loading can achieve.
+    carb_dilution = min(SEQUENCING_PROTEIN_FAT_SATURATION_G / max(net_carbs, 1.0), 1.0)
+    load_factor = 0.65 + 0.35 * carb_dilution
+
+    glycaemic_status_factor = 1.0 if (has_diabetes or has_prediabetes) else 0.7
+
+    benefit = SEQUENCING_MAX_REDUCTION * front_loadable * load_factor * glycaemic_status_factor
+    return round(
+        max(SEQUENCING_MIN_REDUCTION, min(benefit, SEQUENCING_MAX_REDUCTION)), 3
+    )
+
+
+def _sequencing_basis(
+    net_carbs: float, fiber: float, protein: float, fat: float, impaired: bool
+) -> str:
+    """One sentence saying why this meal gets the benefit it got."""
+    if net_carbs <= 0:
+        return "No available carbohydrate in this meal, so there is no peak to flatten."
+    parts = []
+    if fiber < 3:
+        parts.append("very little fibre to eat first")
+    if protein + fat < 10:
+        parts.append("little protein or fat to slow gastric emptying")
+    if net_carbs > SEQUENCING_PROTEIN_FAT_SATURATION_G * 1.5:
+        parts.append("a large carbohydrate load for the rest of the meal to offset")
+    if not parts:
+        parts.append("enough fibre and protein to front-load against this carbohydrate load")
+    status = (
+        "measured in type 2 diabetes and impaired glucose tolerance, where the effect is largest"
+        if impaired
+        else "reduced because the published effect is smaller in people with normal glucose tolerance"
+    )
+    return f"This meal has {', and '.join(parts)}; {status}."
+
+
 def simulate_glucose_curve(
     carbs_g: float,
     fiber_g: float,
@@ -74,13 +155,25 @@ def simulate_glucose_curve(
     buffering_std = 1.0 / (1.0 + (fiber * 0.03) + (protein * 0.008) + (fat * 0.006))
     delta_peak_std = (net_carbs * 1.05 * peak_factor) * buffering_std
 
-    # In sequenced meal:
-    # Eating fiber first stimulates GLP-1 secretion and forms a viscous gel mesh in the duodenum.
-    # Protein/fat consumed next triggers CCK & secretin, delaying gastric emptying.
-    # Carbohydrates digested last experience significantly slower enzymatic breakdown (alpha-amylase).
-    sequenced_reduction = 0.34  # ~34% reduction in peak glucose excursion (Shukla et al.)
+    # In a sequenced meal, fibre eaten first forms a viscous duodenal gel and
+    # stimulates GLP-1; protein and fat next trigger CCK and slow gastric
+    # emptying; carbohydrate arrives last into an already-slowed stomach.
+    #
+    # The size of that effect used to be a single constant, 0.34, applied to
+    # everybody. It is not a property of the person -- it is a property of the
+    # meal. You cannot eat vegetables first if the meal has no vegetables, and
+    # a plate that is almost all carbohydrate has very little to front-load, so
+    # a flat 34% reduction was being drawn on a chart for meals where the
+    # protocol has nothing to work with. The trials it comes from also measured
+    # the effect in people with type 2 diabetes and impaired glucose tolerance,
+    # where it is largest; in normoglycaemic people it is smaller.
+    sequenced_reduction = _sequencing_benefit(
+        net_carbs=net_carbs, fiber=fiber, protein=protein, fat=fat,
+        has_diabetes=has_diabetes, has_prediabetes=has_prediabetes,
+    )
     delta_peak_seq = delta_peak_std * (1.0 - sequenced_reduction)
-    t_peak_seq = t_peak_std + 18.0  # Flatter, more prolonged gentle curve
+    # A meal with little to front-load also shifts the peak less.
+    t_peak_seq = t_peak_std + 18.0 * (sequenced_reduction / SEQUENCING_MAX_REDUCTION)
 
     time_points = list(range(0, 185, 5))
     standard_curve = []
@@ -122,6 +215,26 @@ def simulate_glucose_curve(
 
     return {
         "fasting_baseline_mg_dl": baseline,
+        # This is a model, not a measurement. Naming the assumption that moves
+        # the sequenced curve is the difference between a chart a clinician can
+        # argue with and one they have to take on faith.
+        "model_assumptions": {
+            "sequencing_peak_reduction": round(sequenced_reduction, 3),
+            "sequencing_reduction_basis": _sequencing_basis(
+                net_carbs, fiber, protein, fat, has_diabetes or has_prediabetes
+            ),
+            "citation": (
+                "Shukla AP et al., Diabetes Care 2015 and Diabetes Obes Metab 2019; "
+                "Imai S et al., J Clin Biochem Nutr 2014. Reported peak reductions "
+                "range from roughly 20% to 40% and are largest in type 2 diabetes."
+            ),
+            "disclaimer": (
+                "A simulated curve from a pharmacokinetic model, not a "
+                "measurement of this person. Individual responses to the same "
+                "meal vary widely; only a glucose meter or CGM can tell you "
+                "what yours is."
+            ),
+        },
         "standard_peak_mg_dl": peak_std_val,
         "sequenced_peak_mg_dl": peak_seq_val,
         "peak_reduction_mg_dl": peak_reduction_mg_dl,

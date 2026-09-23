@@ -70,7 +70,10 @@ class DailyTargets(BaseModel):
     omega_3_g: Optional[float] = None
     omega_6_g: Optional[float] = None
 
-    # Legacy alias retained for older clients
+    #: Legacy alias for `vitamin_b12_mcg`, kept because older clients and the
+    #: stored LLM schema still send it. Populated from the canonical field by
+    #: nutrition_service; it is an alias, not a second measurement, and nothing
+    #: should ever write a different value to the two.
     b12_mcg: Optional[float] = None
 
 
@@ -123,6 +126,10 @@ class Meal(BaseModel):
     #: "unavailable" (too few did — macros are null).
     nutrition_confidence: str = "computed"
     unresolved_ingredients: List[str] = Field(default_factory=list)
+    #: Ingredients the budget tier could not carry, and what replaced them.
+    #: The dish name is corrected to match, but the reader is still owed the
+    #: fact that this is not quite the dish that was planned.
+    substitutions: List[Dict[str, str]] = Field(default_factory=list)
     preparation_time_minutes: int = Field(..., ge=0)
     difficulty: str
     estimated_cost_inr: float = Field(..., ge=0)
@@ -192,13 +199,25 @@ class IngredientValidationResponse(BaseModel):
 class GroceryItem(BaseModel):
     ingredient: str
     quantity: str
+    #: The number behind `quantity`, summed from the plan's solved portions.
+    quantity_g: Optional[float] = None
+    #: "computed" (added up from the plan) or "estimated" (a per-appearance
+    #: allowance, used only where the meal's portions could not be solved).
+    quantity_basis: str = "computed"
+    #: None when the ingredient is not in the price catalogue. It used to be a
+    #: flat 8.0, which looked exactly like a real price.
     estimated_cost_inr: Optional[float] = None
-    category: str = "General"    # Vegetables / Grains / Dairy / Protein / Spices
+    category: str = "Uncategorised"   # Vegetables / Grains / Dairy / Protein / Spices
+    category_known: bool = True
 
 
 class GroceryListResponse(BaseModel):
     items: List[GroceryItem]
+    #: Covers `priced_item_count` items only -- the real basket costs at least
+    #: this much, and more if `unpriced_items` is non-empty.
     total_estimated_cost_inr: Optional[float] = None
+    priced_item_count: int = 0
+    unpriced_items: List[str] = Field(default_factory=list)
     notes: List[str] = Field(default_factory=list)
 
 

@@ -216,6 +216,11 @@ _SQLITE_ADDITIVE_COLUMNS: dict[str, dict[str, str]] = {
     "users": {"role": "VARCHAR(32) NOT NULL DEFAULT 'patient'"},
 }
 
+#: Tables added after release. create_all() builds them, but only for a database
+#: it can see; this list exists so the intent is written down next to the
+#: columns rather than being implicit in the model imports.
+_POST_RELEASE_TABLES = ("revoked_tokens",)
+
 
 def _apply_sqlite_additive_columns() -> None:
     """Add any missing post-release columns to an existing SQLite database."""

@@ -1,7 +1,8 @@
 """SQLAlchemy persistence models for the AI Dietitian app."""
 from __future__ import annotations
 
-from datetime import datetime, timezone
+import threading
+from datetime import datetime, timedelta, timezone
 from uuid import uuid4
 
 from sqlalchemy import Boolean, DateTime, Float, Integer, String, Text
@@ -11,8 +12,35 @@ from sqlalchemy.types import JSON
 from backend.services.database import Base
 
 
+_last_now: datetime | None = None
+_now_lock = threading.Lock()
+
+
 def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    """
+    The current time, guaranteed to be strictly increasing within this process.
+
+    `datetime.now()` is only as fine-grained as the platform clock, and on
+    Windows that is about 15.6 ms — so a burst of inserts all receive the
+    *identical* timestamp, down to the microsecond. Rows ordered by created_at
+    then have no defined order at all: five chat messages written in one tick
+    came back shuffled, and a conversation displayed out of sequence.
+
+    It mattered more once list_records grew a limit (audit item 19), because
+    the order no longer only decides how rows are displayed — it decides which
+    rows survive the cut.
+
+    Nudging forward by a microsecond when the clock has not moved keeps
+    insertion order recoverable without a schema change. Across processes the
+    real elapsed time exceeds the granularity anyway.
+    """
+    global _last_now
+    with _now_lock:
+        now = datetime.now(timezone.utc)
+        if _last_now is not None and now <= _last_now:
+            now = _last_now + timedelta(microseconds=1)
+        _last_now = now
+        return now
 
 
 def new_id() -> str:
@@ -32,6 +60,24 @@ class User(Base):
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
+
+
+class RevokedToken(Base):
+    """
+    Access tokens that have been logged out and must no longer be accepted.
+
+    Rows are removed once the token they name has expired anyway -- see
+    services/token_service.purge_expired -- so this does not grow without bound.
+    """
+
+    __tablename__ = "revoked_tokens"
+
+    #: The token's `jti` claim.
+    jti: Mapped[str] = mapped_column(String(64), primary_key=True)
+    user_id: Mapped[str] = mapped_column(String, index=True, nullable=False)
+    #: When the token would have expired on its own; the row is disposable after.
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
 class Profile(Base):

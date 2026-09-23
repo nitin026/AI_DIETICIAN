@@ -44,17 +44,17 @@ FOOD_PRICE_CATALOG: tuple[FoodPrice, ...] = (
     FoodPrice("atta", ("atta", "wheat", "roti", "chapati", "phulka"), "Grains", 45, 340, 12, 11, "low", 60, {"north": 0.95, "punjabi": 0.95}),
     FoodPrice("poha", ("poha", "flattened rice"), "Grains", 70, 350, 7, 2, "low", 60),
     FoodPrice("oats", ("oats",), "Grains", 160, 389, 17, 10, "medium", 50),
-    FoodPrice("ragi", ("ragi", "finger millet"), "Grains", 70, 336, 7, 11, "low", 60),
-    FoodPrice("moong dal", ("moong dal", "green gram"), "Protein", 125, 347, 24, 16, "low", 60),
-    FoodPrice("masoor dal", ("masoor", "red lentil"), "Protein", 110, 352, 25, 11, "low", 60),
-    FoodPrice("chana dal", ("chana dal", "bengal gram"), "Protein", 95, 360, 20, 11, "low", 60),
+    FoodPrice("ragi", ("ragi", "finger millet"), "Grains", 70, 328, 7.2, 11.2, "low", 60),
+    FoodPrice("moong dal", ("moong dal", "green gram"), "Protein", 125, 334, 24, 16.3, "low", 60),
+    FoodPrice("masoor dal", ("masoor", "red lentil"), "Protein", 110, 343, 25.1, 10.8, "low", 60),
+    FoodPrice("chana dal", ("chana dal", "bengal gram"), "Protein", 95, 360, 20.8, 11.0, "low", 60),
     FoodPrice("toor dal", ("toor", "arhar"), "Protein", 165, 335, 22, 15, "medium", 60),
-    FoodPrice("rajma", ("rajma", "kidney bean"), "Protein", 140, 333, 24, 25, "medium", 60),
+    FoodPrice("rajma", ("rajma", "kidney bean"), "Protein", 140, 333, 22.9, 24.9, "medium", 60),
     FoodPrice("chickpea", ("chickpea", "chana", "chole"), "Protein", 110, 364, 19, 17, "low", 60),
     FoodPrice("soy chunks", ("soy chunk", "soya chunk", "soybean", "soya"), "Protein", 150, 345, 52, 13, "low", 40),
     FoodPrice("egg", ("egg", "anda"), "Protein", 120, 155, 13, 0, "low", 100),
     FoodPrice("curd", ("curd", "yogurt", "dahi"), "Dairy", 80, 61, 3.5, 0, "low", 150),
-    FoodPrice("milk", ("milk", "doodh"), "Dairy", 70, 67, 3.2, 0, "low", 200),
+    FoodPrice("milk", ("milk", "doodh"), "Dairy", 70, 61, 3.2, 0.0, "low", 200),
     FoodPrice("paneer", ("paneer",), "Protein", 420, 265, 18, 0, "high", 75),
     FoodPrice("tofu", ("tofu",), "Protein", 260, 76, 8, 1, "medium", 100),
     FoodPrice("chicken", ("chicken",), "Protein", 260, 239, 27, 0, "high", 120),
@@ -62,10 +62,60 @@ FOOD_PRICE_CATALOG: tuple[FoodPrice, ...] = (
     FoodPrice("peanut", ("peanut", "groundnut"), "Nuts & Seeds", 160, 567, 26, 9, "low", 25),
     FoodPrice("almond", ("almond", "badam"), "Nuts & Seeds", 900, 579, 21, 13, "high", 20),
     FoodPrice("vegetables", ("vegetable", "sabzi", "spinach", "palak", "tomato", "onion", "carrot", "cabbage", "cauliflower"), "Vegetables", 50, 35, 2, 3, "low", 150),
-    FoodPrice("seasonal fruit", ("banana", "papaya", "guava", "orange", "fruit"), "Fruits", 70, 80, 1, 3, "low", 120),
+    FoodPrice("seasonal fruit", ("banana", "papaya", "guava", "orange", "fruit"), "Fruits", 70, 62, 0.8, 2.2, "low", 120),
     FoodPrice("apple", ("apple",), "Fruits", 180, 52, 0.3, 2, "high", 120),
     FoodPrice("oil", ("oil",), "Fats & Oils", 160, 884, 0, 0, "low", 10),
     FoodPrice("ghee", ("ghee", "butter"), "Fats & Oils", 650, 900, 0, 0, "high", 10),
+
+    # ---- Added so the price catalogue covers the ingredients the meal
+    # planner actually uses. It held 28 foods against the composition
+    # table's 79, so 21 of the 46 items in a typical week's grocery list
+    # had no price at all -- and, less visibly, no budget substitute
+    # either, because find_budget_substitute returns the ingredient
+    # unchanged for anything it cannot look up. Energy, protein and fibre
+    # are taken from services/food_composition.py so the two tables cannot
+    # disagree about the same food. Prices are typical Indian retail per kg
+    # and are estimates, as the grocery list says.
+    FoodPrice("maida", ("maida", "refined flour", "white bread"), "Grains", 45, 348, 11, 2.7, "low", 60),
+    FoodPrice("multigrain bread", ("multigrain bread", "brown bread", "toast", "bread"), "Grains", 120, 265, 9, 6, "medium", 60),
+    FoodPrice("bajra", ("bajra", "pearl millet"), "Grains", 50, 348, 10.9, 11.5, "low", 60),
+    FoodPrice("jowar", ("jowar", "sorghum"), "Grains", 55, 334, 10, 10.2, "low", 60),
+    FoodPrice("millet", ("millet", "foxtail millet", "little millet", "samai"), "Grains", 70, 341, 9, 9, "low", 60),
+    FoodPrice("semiya", ("semiya", "vermicelli", "sevai"), "Grains", 90, 350, 10, 2.5, "low", 60),
+    FoodPrice("rava", ("rava", "sooji", "semolina", "suji"), "Grains", 55, 348, 10.4, 3.9, "low", 60),
+    FoodPrice("corn", ("corn", "makai", "sweet corn", "bhutta"), "Grains", 60, 125, 4.7, 2.7, "low", 100),
+    FoodPrice("urad dal", ("urad dal", "urad", "black gram"), "Protein", 140, 341, 24, 14, "low", 60),
+    FoodPrice("besan", ("besan", "gram flour", "chilla", "cheela"), "Protein", 110, 372, 22.4, 10.8, "low", 60),
+    FoodPrice("sprouts", ("sprouts", "sprouted moong", "sprout", "moong sprouts"), "Protein", 120, 120, 9, 7, "low", 80),
+    FoodPrice("peas", ("peas", "matar", "green peas"), "Vegetables", 60, 81, 5.4, 5.1, "low", 80),
+    FoodPrice("buttermilk", ("buttermilk", "chaas", "lassi"), "Dairy", 60, 40, 2, 0, "low", 200),
+    FoodPrice("cheese", ("cheese", "processed cheese"), "Dairy", 500, 348, 24, 0, "high", 30),
+    FoodPrice("mutton", ("mutton", "lamb", "goat meat"), "Protein", 750, 258, 25.6, 0, "high", 100),
+    FoodPrice("prawn", ("prawn", "shrimp", "jhinga"), "Protein", 500, 99, 20.9, 0, "high", 100),
+    FoodPrice("potato", ("potato", "aloo", "batata"), "Vegetables", 30, 77, 2, 2.2, "low", 100),
+    FoodPrice("methi", ("methi", "fenugreek leaves"), "Vegetables", 60, 49, 4.4, 1.1, "low", 80),
+    FoodPrice("cucumber", ("cucumber", "kheera", "kachumber"), "Vegetables", 40, 15, 0.7, 0.5, "low", 100),
+    FoodPrice("lauki", ("lauki", "bottle gourd", "doodhi"), "Vegetables", 30, 14, 0.6, 0.5, "low", 120),
+    FoodPrice("tinda", ("tinda", "round gourd", "tinde"), "Vegetables", 50, 18, 1, 1, "low", 100),
+    FoodPrice("bhindi", ("bhindi", "okra", "lady finger"), "Vegetables", 60, 33, 1.9, 3.2, "low", 100),
+    FoodPrice("karela", ("karela", "bitter gourd"), "Vegetables", 60, 17, 1, 2.8, "low", 80),
+    FoodPrice("beans", ("beans", "french beans", "green beans"), "Vegetables", 70, 31, 1.8, 2.7, "low", 80),
+    FoodPrice("brinjal", ("brinjal", "baingan", "eggplant", "aubergine"), "Vegetables", 40, 25, 1, 3, "low", 100),
+    FoodPrice("pumpkin", ("pumpkin", "kaddu", "sitaphal"), "Vegetables", 30, 26, 1, 0.5, "low", 100),
+    FoodPrice("salad", ("salad", "green salad", "kachumber salad"), "Vegetables", 60, 25, 1.3, 1.8, "low", 80),
+    FoodPrice("nuts", ("nuts", "mixed nuts", "dry fruits", "cashew", "kaju", "walnut"), "Nuts & Seeds", 900, 570, 18, 7, "high", 25),
+    FoodPrice("makhana", ("makhana", "fox nut", "lotus seed"), "Nuts & Seeds", 900, 347, 9.7, 14.5, "high", 20),
+    FoodPrice("coconut", ("coconut", "nariyal", "fresh coconut"), "Nuts & Seeds", 80, 354, 3.3, 9, "low", 50),
+    FoodPrice("sesame", ("sesame", "til"), "Nuts & Seeds", 200, 573, 17.7, 11.8, "medium", 15),
+    FoodPrice("jaggery", ("jaggery", "gur", "sugar", "cheeni", "honey"), "Grains", 60, 383, 0.4, 0, "low", 15),
+    FoodPrice("spices", ("spices", "spice", "masala", "chaat masala", "garam masala", "turmeric", "haldi", "chilli", "pepper"), "Spices", 400, 300, 11, 25, "medium", 5),
+    FoodPrice("cumin", ("cumin", "jeera", "cumin seeds", "mustard seeds", "rai"), "Spices", 500, 375, 17.8, 10.5, "medium", 5),
+    FoodPrice("ginger", ("ginger", "adrak"), "Spices", 120, 80, 1.8, 2, "low", 10),
+    FoodPrice("garlic", ("garlic", "lehsun"), "Spices", 200, 149, 6.4, 2.1, "low", 10),
+    FoodPrice("coriander", ("coriander", "dhania", "cilantro", "curry leaves", "mint", "pudina"), "Spices", 80, 23, 2.1, 2.8, "low", 15),
+    FoodPrice("lemon", ("lemon", "nimbu", "lime", "tamarind", "imli"), "Spices", 100, 29, 1.1, 2.8, "low", 15),
+    FoodPrice("chutney", ("chutney", "sauce", "pickle", "achar"), "Spices", 200, 120, 3, 4, "medium", 25),
+    FoodPrice("water", ("water", "pani"), "Beverages", 0, 0, 0, 0, "low", 250),
 )
 
 PRICE_OVERRIDE_PATH = Path("data/food_prices.json")
@@ -340,10 +390,21 @@ def normalize_ingredient_for_budget(
     return find_budget_substitute(ingredient, budget, dietary_preference)
 
 
-def estimate_ingredient_cost(ingredient: str, regional_cuisine: str = "", serving_g: float | None = None) -> float:
+def estimate_ingredient_cost(
+    ingredient: str, regional_cuisine: str = "", serving_g: float | None = None
+) -> float | None:
+    """
+    Cost of one serving, or None if this ingredient is not in the catalogue.
+
+    It used to return a flat 8.0 for anything unrecognised. That is a number
+    with no provenance sitting in the same field as prices derived from a
+    commodity catalogue, and it rolls silently into every meal and basket
+    total. A missing price is now missing, and the callers say how much of a
+    total is actually priced.
+    """
     food = find_food(ingredient)
     if not food:
-        return 8.0
+        return None
     multiplier = 1.0
     if food.regional_multiplier:
         region = regional_cuisine.lower()
@@ -353,7 +414,33 @@ def estimate_ingredient_cost(ingredient: str, regional_cuisine: str = "", servin
 
 
 def estimate_meal_cost(ingredients: list[str], regional_cuisine: str = "") -> float:
-    return round(sum(estimate_ingredient_cost(item, regional_cuisine) for item in ingredients), 2)
+    """Cost of the ingredients we have prices for. See estimate_meal_cost_detail."""
+    return estimate_meal_cost_detail(ingredients, regional_cuisine)["cost_inr"]
+
+
+def estimate_meal_cost_detail(ingredients: list[str], regional_cuisine: str = "") -> dict:
+    """
+    A meal's cost together with how much of the meal that figure covers.
+
+    A total that quietly omits two of five ingredients looks the same as one
+    that covers all five, so the coverage travels with the number.
+    """
+    total = 0.0
+    priced: list[str] = []
+    unpriced: list[str] = []
+    for item in ingredients:
+        cost = estimate_ingredient_cost(item, regional_cuisine)
+        if cost is None:
+            unpriced.append(item)
+        else:
+            total += cost
+            priced.append(item)
+    return {
+        "cost_inr": round(total, 2),
+        "priced_ingredients": priced,
+        "unpriced_ingredients": unpriced,
+        "coverage": round(len(priced) / len(ingredients), 2) if ingredients else 0.0,
+    }
 
 
 def calculate_meal_affordability(ingredients: list[str], meal_cost_inr: float) -> float:
@@ -385,6 +472,13 @@ def food_price_context(budget: str, regional_cuisine: str = "") -> dict:
     }
 
 
-def category_for_ingredient(ingredient: str) -> str:
+def category_for_ingredient(ingredient: str) -> str | None:
+    """
+    The catalogue's category, or None when the ingredient is not in it.
+
+    It used to answer "General" for anything unknown, which reads in a grocery
+    list exactly like a real category and groups unrecognised items into a
+    plausible-looking aisle that does not exist.
+    """
     food = find_food(ingredient)
-    return food.category if food else "General"
+    return food.category if food else None

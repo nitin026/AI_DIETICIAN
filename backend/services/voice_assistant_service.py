@@ -3,7 +3,14 @@ from __future__ import annotations
 
 from typing import Any
 
+import asyncio
+import os
+
+from loguru import logger
+
 from backend.deps import UNASSIGNED_USER_ID
+from backend.rag.retriever import retrieve
+from backend.services import llm_service
 from backend.services.communication_service import classify_inbound_intent, receive_message, send_message
 from backend.services.language_service import detect_language, normalize_hinglish_to_english
 
@@ -32,28 +39,120 @@ def classify_voice_intent(text: str) -> tuple[str, str]:
     return "general_nutrition_question", "low"
 
 
-def answer_for_intent(intent: str, risk_level: str, transcript: str) -> str:
-    if risk_level == "high" or intent == "medical_risk":
+#: Intents whose reply describes something the system just did, or a safety
+#: escalation. A fixed sentence is the *right* answer for these -- the caller
+#: is being told the outcome of an action, and inventing variety in the wording
+#: of "I have logged this" would make it less clear, not more.
+PROCEDURAL_ANSWERS: dict[str, str] = {
+    "medical_risk": (
+        "I am flagging this as high risk. Please contact your doctor or local "
+        "emergency service now. I will also mark this conversation for "
+        "clinician review."
+    ),
+    "callback_requested": (
+        "I have noted that you want a doctor or dietitian callback. The clinic "
+        "team will see this request."
+    ),
+    "adherence_completed": "I have logged this as completed.",
+    "adherence_skipped": (
+        "I have logged this as skipped. Your next planned meal is unchanged."
+    ),
+    "reminder_requested": (
+        "I can set a reminder for meals, hydration, supplements or clinic "
+        "follow-ups from the communications panel."
+    ),
+}
+
+#: Intents that are an actual question from the caller. These used to be
+#: answered from the same fixed table, which is the defect: someone asking
+#: "can I eat mango with diabetes?" was told "for a balanced Indian meal,
+#: combine protein, vegetables, controlled carbs, and limited oil" -- a
+#: sentence that does not address the question and was never meant to. The
+#: transcript was not even read: `answer_for_intent` took it as a parameter
+#: and never referred to it.
+QUESTION_INTENTS = frozenset({
+    "meal_question",
+    "alternative_requested",
+    "general_nutrition_question",
+})
+
+VOICE_SYSTEM = (
+    "You are a dietitian answering a question over the phone. Answer in at most "
+    "three short sentences, in plain spoken language, with no markdown, no lists "
+    "and no headings -- this text is read aloud. Be specific to what was asked. "
+    "Use Indian foods and household measures. If the question needs clinical "
+    "judgement or a medicine change, say so and say to ask their doctor."
+)
+
+#: How long a caller will wait before being told the assistant is unavailable.
+#: The shared retry and rate-limit policy is tuned for meal-plan generation,
+#: which can afford minutes; a live voice turn cannot. Measured against the
+#: rate-limited provider, an unbounded call took 134 seconds to fail.
+VOICE_ANSWER_TIMEOUT_SECONDS = float(os.environ.get("VOICE_ANSWER_TIMEOUT", "12"))
+
+#: Said only when the model is unreachable. It states that it is not an answer,
+#: rather than standing in for one.
+UNAVAILABLE_ANSWER = (
+    "I could not reach the nutrition assistant just now, so I have not answered "
+    "your question. The clinic team will see this call, or you can try again in "
+    "a moment."
+)
+
+
+def procedural_answer(intent: str, risk_level: str) -> str | None:
+    """The fixed reply for an intent that reports an action, else None."""
+    if risk_level == "high":
+        return PROCEDURAL_ANSWERS["medical_risk"]
+    return PROCEDURAL_ANSWERS.get(intent)
+
+
+async def answer_for_intent(intent: str, risk_level: str, transcript: str) -> str:
+    """
+    The reply to one voice turn.
+
+    Procedural intents get their fixed sentence. Everything else is a real
+    question and is answered by the same model and retrieval stack that answers
+    the same question typed into the chat box, because a caller who asks about
+    their own diet deserves the same answer either way.
+    """
+    fixed = procedural_answer(intent, risk_level)
+    if fixed is not None:
+        return fixed
+
+    if intent not in QUESTION_INTENTS:
         return (
-            "I am flagging this as high risk. Please contact your doctor or local emergency service now. "
-            "I will also mark this conversation for clinician review."
+            "I can help with meal timing, substitutions, reminders, adherence "
+            "updates, and when to escalate to a doctor."
         )
-    if intent == "callback_requested":
-        return "I have noted that you want a doctor or dietitian callback. The clinic team should review this request."
-    if intent == "adherence_completed":
-        return "Great, I have logged this as completed. Keep following the plan and stay hydrated."
-    if intent == "adherence_skipped":
-        return "I have logged this as skipped. For the next meal, choose a lighter planned option and avoid compensating with extra sugar or fried snacks."
-    if intent == "alternative_requested":
-        return "A practical Indian alternative is dal, chana, curd, eggs, paneer, or soya depending on your diet preference and medical condition."
-    if intent == "reminder_requested":
-        return "I can help set a reminder for meals, hydration, supplements, or follow-ups from the clinic communications panel."
-    if intent == "meal_question":
-        return "For a balanced Indian meal, combine protein, vegetables, controlled carbs, and limited oil. Example: dal, sabzi, curd, and 1-2 rotis."
-    return "I can help with meal timing, substitutions, reminders, adherence updates, and when to escalate to a doctor."
+
+    context = retrieve(f"{transcript} Indian nutrition ICMR-NIN diet", k=3)
+    grounding = "\n".join(f"- {passage['text'][:400]}" for passage in context)
+    prompt = (
+        f"The caller asked: {transcript}\n\n"
+        + (f"Relevant guideline extracts:\n{grounding}\n\n" if grounding else "")
+        + "Answer the question that was asked, for a spoken reply."
+    )
+    try:
+        answer = await asyncio.wait_for(
+            llm_service.generate(prompt, system=VOICE_SYSTEM, task="chat"),
+            timeout=VOICE_ANSWER_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        logger.warning(
+            "Voice assistant gave up after {}s; the provider's retry budget is "
+            "tuned for meal plans, not for someone holding a phone.",
+            VOICE_ANSWER_TIMEOUT_SECONDS,
+        )
+        return UNAVAILABLE_ANSWER
+    except Exception as exc:
+        logger.warning("Voice assistant could not reach the model: {}", exc)
+        return UNAVAILABLE_ANSWER
+
+    answer = (answer or "").strip()
+    return answer or UNAVAILABLE_ANSWER
 
 
-def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
+async def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
     user_id = payload.get("user_id", UNASSIGNED_USER_ID)
     transcript = (payload.get("transcript") or payload.get("message") or "").strip()
     if not transcript:
@@ -73,7 +172,8 @@ def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
             "normalized_query": normalized_query,
         },
     })
-    answer = answer_for_intent(intent, risk_level, transcript)
+    answer = await answer_for_intent(intent, risk_level, normalized_query)
+    answered_by_model = procedural_answer(intent, risk_level) is None and intent in QUESTION_INTENTS
     outbound = send_message({
         "user_id": user_id,
         "channel": "voice",
@@ -94,6 +194,15 @@ def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
         "intent": intent,
         "risk_level": risk_level,
         "answer": answer,
+        # Whether this reply addressed the caller's question or merely reported
+        # what the system did with the call. They are different things and the
+        # transcript reader should not have to guess which one they are seeing.
+        "answered_by_model": answered_by_model and answer != UNAVAILABLE_ANSWER,
+        "answer_source": (
+            "model" if answered_by_model and answer != UNAVAILABLE_ANSWER
+            else "unavailable" if answer == UNAVAILABLE_ANSWER
+            else "procedural"
+        ),
         "requires_human_review": risk_level in {"medium", "high"},
         "inbound_log": inbound,
         "outbound_log": outbound,

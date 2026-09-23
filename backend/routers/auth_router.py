@@ -8,17 +8,73 @@ import re
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Cookie, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, EmailStr, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.deps import get_current_user
+from backend.config import get_settings
+from backend.deps import SESSION_COOKIE, extract_token_from_header, get_current_user
 from backend.models.db_models import Profile, User
-from backend.services.auth_service import create_access_token, hash_password, verify_password
+from backend.services import token_service
+from backend.services.auth_service import (
+    create_access_token,
+    decode_access_token,
+    hash_password,
+    verify_password,
+)
 from backend.services.database import get_db
+from backend.services.login_throttle import login_throttle
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
+
+
+def _client_ip(request: Request) -> str | None:
+    """
+    Best-effort client address for throttling.
+
+    `X-Forwarded-For` is only trusted when the deployment says it is behind a
+    proxy, because a client can send that header itself — trusting it blindly
+    would let an attacker rotate their own rate-limit bucket at will.
+    """
+    settings = get_settings()
+    if getattr(settings, "trust_proxy_headers", False):
+        forwarded = request.headers.get("X-Forwarded-For")
+        if forwarded:
+            return forwarded.split(",")[0].strip()
+    return request.client.host if request.client else None
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    """
+    Store the session as an HttpOnly cookie.
+
+    The browser client used to keep its token in `localStorage`, where any
+    script running on the page — including anything injected through an XSS —
+    could read it and take it away. A cookie marked HttpOnly is not readable
+    from JavaScript at all.
+
+    SameSite is strict because the frontend is served by this same application,
+    so no legitimate cross-site request needs the cookie; that also removes the
+    CSRF exposure that cookie auth would otherwise introduce. Secure follows
+    the deployment: a cookie marked Secure is simply not sent over plain HTTP,
+    which would break local development.
+    """
+    settings = get_settings()
+    days = getattr(settings, "jwt_access_token_expire_days", 1)
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        max_age=days * 24 * 60 * 60,
+        httponly=True,
+        samesite="strict",
+        secure=bool(getattr(settings, "cookie_secure", False)),
+        path="/",
+    )
+
+
+def _clear_session_cookie(response: Response) -> None:
+    response.delete_cookie(key=SESSION_COOKIE, path="/", samesite="strict")
 
 EMAIL_REGEX = re.compile(r"^[\w\.\+\-]+@[\w\-]+(\.[\w\-]+)+$")
 
@@ -49,7 +105,9 @@ class AuthResponse(BaseModel):
 
 
 @router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
-async def signup(payload: SignUpRequest, db: Session = Depends(get_db)) -> AuthResponse:
+async def signup(
+    payload: SignUpRequest, response: Response, db: Session = Depends(get_db)
+) -> AuthResponse:
     """Register a new user account with secure password hashing."""
     email_clean = payload.email.strip().lower()
     name_clean = payload.name.strip()
@@ -98,6 +156,7 @@ async def signup(payload: SignUpRequest, db: Session = Depends(get_db)) -> AuthR
     db.refresh(new_user)
 
     token = create_access_token({"sub": new_user.id, "email": new_user.email, "name": new_user.name})
+    _set_session_cookie(response, token)
 
     return AuthResponse(
         access_token=token,
@@ -112,12 +171,40 @@ async def signup(payload: SignUpRequest, db: Session = Depends(get_db)) -> AuthR
 
 
 @router.post("/login", response_model=AuthResponse)
-async def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthResponse:
-    """Authenticate user with email and password and return access token."""
+async def login(
+    payload: LoginRequest,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+) -> AuthResponse:
+    """
+    Authenticate with email and password.
+
+    Rate limited per account and per client address. There was previously no
+    limit at all, so passwords could be guessed against a known address as fast
+    as the server would answer — and these accounts hold diagnoses and
+    medication lists.
+    """
     email_clean = payload.email.strip().lower()
+    client_ip = _client_ip(request)
+
+    # Checked before the password is verified: a locked-out caller must not
+    # still cost a bcrypt hash per attempt.
+    wait = login_throttle.retry_after(email_clean, client_ip)
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "Too many failed sign-in attempts. Please wait "
+                f"{max(wait // 60, 1)} minute(s) and try again."
+            ),
+            headers={"Retry-After": str(wait)},
+        )
+
     user = db.execute(select(User).where(User.email == email_clean)).scalar_one_or_none()
 
     if not user or not verify_password(payload.password, user.password_hash):
+        login_throttle.record_failure(email_clean, client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password. Please check your credentials.",
@@ -130,7 +217,9 @@ async def login(payload: LoginRequest, db: Session = Depends(get_db)) -> AuthRes
             detail="This account has been deactivated. Please contact support.",
         )
 
+    login_throttle.record_success(email_clean, client_ip)
     token = create_access_token({"sub": user.id, "email": user.email, "name": user.name})
+    _set_session_cookie(response, token)
 
     return AuthResponse(
         access_token=token,
@@ -173,6 +262,35 @@ async def complete_onboarding(user: User = Depends(get_current_user), db: Sessio
 
 
 @router.post("/logout")
-async def logout(user: User = Depends(get_current_user)) -> dict[str, str]:
-    """Client-side logout handler confirming session termination."""
-    return {"message": "Logged out successfully."}
+async def logout(
+    response: Response,
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_auth_token: str | None = Header(default=None, alias="X-Auth-Token"),
+    session_cookie: str | None = Cookie(default=None, alias=SESSION_COOKIE),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> dict[str, str]:
+    """
+    End this session for real.
+
+    This used to return "Logged out successfully." and do nothing: the token
+    stayed valid for its full life, so a user logging out on a shared machine
+    was told something that was not true. The token's `jti` now goes on the
+    revocation list, every authenticated request checks that list, and the
+    session cookie is cleared.
+
+    Only the token this request was made with is revoked. Other devices stay
+    signed in, which is what users expect from "log out".
+    """
+    token = extract_token_from_header(authorization, x_auth_token, session_cookie)
+    payload = decode_access_token(token) if token else None
+    if payload and payload.get("jti"):
+        expires_at = datetime.fromtimestamp(
+            int(payload.get("exp", 0)), tz=timezone.utc
+        )
+        token_service.revoke(db, payload["jti"], user.id, expires_at)
+        # Cheap housekeeping on a rare endpoint, so the list cannot grow forever.
+        token_service.purge_expired(db)
+
+    _clear_session_cookie(response)
+    return {"message": "Logged out. This session's token has been revoked."}

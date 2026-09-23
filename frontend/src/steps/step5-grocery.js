@@ -82,7 +82,11 @@ export function renderGrocery(root) {
       return;
     }
 
+    // The total covers priced items only. It used to include a flat Rs 8 for
+    // anything the catalogue did not know, which read exactly like a real
+    // price; now those items are named instead of quietly averaged in.
     const total = Number(resp.total_estimated_cost_inr || resp.total_cost || 0);
+    const unpriced = Array.isArray(resp.unpriced_items) ? resp.unpriced_items : [];
     const perDay = total / 7;
     const verdict = budgetVerdict(perDay, state.preferenceProfile?.budget || 'medium');
 
@@ -96,7 +100,7 @@ export function renderGrocery(root) {
 
     const grouped = {};
     buy.forEach((item) => {
-      const cat = item.category || 'General';
+      const cat = item.category || 'Uncategorised';
       (grouped[cat] ||= []).push(item);
     });
     const cats = Object.keys(grouped).sort((a, b) => {
@@ -119,6 +123,10 @@ export function renderGrocery(root) {
           </div>
         </div>
         <p class="field-help">${escapeHtml(t('grocery.priceNote'))}</p>
+        ${unpriced.length ? `
+          <p class="field-help" style="color:var(--warning);">
+            ${escapeHtml(`${unpriced.length} item(s) are not in the price catalogue and are not counted in this total, so your basket will cost more: ${unpriced.slice(0, 6).join(', ')}${unpriced.length > 6 ? '…' : ''}`)}
+          </p>` : ''}
         <div class="btn-group" style="margin-top:0.8rem;">
           <button class="btn btn-secondary btn-sm" id="copyListBtn">📋 ${escapeHtml(t('grocery.copyList'))}</button>
           <button class="btn btn-secondary btn-sm" id="printListBtn">🖨️ ${escapeHtml(t('common.print'))}</button>
@@ -228,9 +236,13 @@ export function renderGrocery(root) {
         <label>
           <input type="checkbox" data-key="${escapeHtml(key)}" ${checked ? 'checked' : ''} />
           <span class="grocery-name">${escapeHtml(name)}</span>
-          <span class="grocery-qty">${escapeHtml(item.quantity || '')}</span>
-          ${item.estimated_cost_inr
-            ? `<span class="grocery-cost">${escapeHtml(inr(item.estimated_cost_inr))}</span>` : ''}
+          <span class="grocery-qty"${item.quantity_basis === 'estimated'
+            ? ' title="A rough allowance — this meal could not be matched to the composition tables"' : ''}>
+            ${escapeHtml(item.quantity || '')}${item.quantity_basis === 'estimated' ? ' ~' : ''}
+          </span>
+          ${item.estimated_cost_inr != null
+            ? `<span class="grocery-cost">${escapeHtml(inr(item.estimated_cost_inr))}</span>`
+            : `<span class="grocery-cost grocery-cost-unknown" title="Not in the price catalogue, so it is not counted in the total">—</span>`}
         </label>
       </li>`;
   }

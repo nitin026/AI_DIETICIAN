@@ -9,6 +9,7 @@ from backend.deps import assert_can_access, current_user_id
 from backend.models.request_models import MealPlanRequest
 from backend.models.response_models import MealPlanResponse
 from backend.services import job_service
+from backend.services.recipe_service import generate_recipe_steps
 
 router = APIRouter(dependencies=[Depends(current_user_id)])
 analyst = ClinicalAnalystAgent()
@@ -125,6 +126,46 @@ class SwapMealRequest(BaseModel):
     target_calories: float = Field(default=450.0, ge=50)
     dietary_preference: str = "vegetarian"
     regional_cuisine: str = "pan_indian"
+
+
+class RecipeRequest(BaseModel):
+    """One dish, for which the reader has asked to see actual steps."""
+
+    user_id: Optional[str] = None
+    dish_name: str = Field(min_length=1, max_length=120)
+    ingredients: list[str] = Field(default_factory=list, max_length=30)
+    portions_g: dict[str, float] = Field(default_factory=dict)
+    cooking_skill: str = "intermediate"
+    regional_cuisine: str = "pan_indian"
+
+
+@router.post("/recipe")
+async def meal_recipe(
+    request: RecipeRequest,
+    auth_id: str = Depends(current_user_id),
+) -> dict:
+    """
+    Cooking steps for a single dish, generated when the reader asks for them.
+
+    Meal plans used to ship a `recipe_steps` placeholder -- "Prepare the listed
+    ingredients and cook to taste", or three lines of generic advice about
+    using less oil. That is not a recipe, and presenting it as one in the slot
+    labelled "recipe" is worse than leaving the slot empty.
+
+    Real steps are not generated with the week because they would cost more
+    tokens than everything else in the plan combined, and the provider budget
+    is the binding constraint on whether a plan gets generated at all (see the
+    arithmetic in llm_service). One dish on request is affordable; thirty-five
+    dishes up front are not.
+    """
+    assert_can_access(request.user_id, auth_id)
+    return await generate_recipe_steps(
+        dish_name=request.dish_name,
+        ingredients=request.ingredients,
+        portions_g=request.portions_g,
+        cooking_skill=request.cooking_skill,
+        regional_cuisine=request.regional_cuisine,
+    )
 
 
 @router.post("/swap-meal")
