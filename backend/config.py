@@ -101,7 +101,15 @@ class Settings(BaseSettings):
     # Comma-separated origin allowlist. "*" was the old value; with credentials
     # in play that let any site on the internet drive this API using a logged-in
     # user's browser. Set CORS_ALLOW_ORIGINS to your deployed frontend origin.
-    cors_allow_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
+    #: Origins allowed to call this API *with credentials*. The cookie is only
+    #: sent to an origin listed here, so the two-server development setup
+    #: (frontend on :8501, API on :8000) needs its origin present or a page
+    #: reload silently loses the session. Replace this list in production;
+    #: allow_credentials=True means a wildcard is not an option.
+    cors_allow_origins: str = (
+        "http://localhost:8000,http://127.0.0.1:8000,"
+        "http://localhost:8501,http://127.0.0.1:8501"
+    )
 
     @property
     def cors_origin_list(self) -> list[str]:

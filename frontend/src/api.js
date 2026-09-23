@@ -24,6 +24,25 @@ function getBaseUrl() {
 
 const BASE_URL = getBaseUrl();
 
+/**
+ * Whether the API lives on a different origin than this page.
+ *
+ * It does in the two-server development setup, where the frontend is served by
+ * `python -m http.server 8501` and the API answers on :8000. The session cookie
+ * is what carries a login across reloads now that the token is no longer kept
+ * in localStorage, and `credentials: 'same-origin'` would not send it there —
+ * so a reload would silently log the developer out. `include` sends it, which
+ * requires the API to allow this exact origin with credentials (see
+ * CORS_ALLOW_ORIGINS).
+ *
+ * Serving the frontend from the backend (http://localhost:8000) avoids the
+ * question entirely, and is what the README now recommends.
+ */
+const CROSS_ORIGIN_API =
+  typeof window !== 'undefined' && window.location
+    ? BASE_URL !== window.location.origin
+    : false;
+
 const DEFAULT_TIMEOUT = 180000;
 const LONG_TIMEOUT = 600000;
 
@@ -154,11 +173,10 @@ async function request(endpoint, init, opts = {}) {
     const res = await fetch(url, {
       ...init,
       headers: sessionHeaders(init.headers),
-      // The session cookie is HttpOnly, so it is the only thing carrying the
-      // session after a reload. This is fetch's default for same-origin, and
-      // stating it means moving the frontend to another origin fails loudly
-      // rather than silently logging everybody out.
-      credentials: 'same-origin',
+      // The HttpOnly session cookie is the only thing carrying the session
+      // after a reload, so it has to be sent even when the API is on another
+      // origin — otherwise the two-server dev setup logs you out on refresh.
+      credentials: CROSS_ORIGIN_API ? 'include' : 'same-origin',
       signal: opts.signal ?? controller.signal,
     });
     if (!res.ok) throw await toHttpError(res);

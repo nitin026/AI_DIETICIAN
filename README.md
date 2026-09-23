@@ -206,31 +206,39 @@ API documentation will be available at:
 http://localhost:8000/docs
 ```
 
-### 7. Start the frontend
+### 7. Open the frontend
 
-The frontend is a plain HTML/CSS/JavaScript app that uses native ES modules -
-there is no Streamlit, no npm install, and no build step. It does need to be
-served over HTTP, though: opening `index.html` with `file://` will fail, because
-browsers block ES-module imports and `fetch` on the `file:` scheme.
+The frontend is a plain HTML/CSS/JavaScript app using native ES modules - no
+Streamlit, no npm install, no build step. **The backend already serves it**, so
+there is usually nothing to start:
 
-Open a second terminal at the project root and run any static web server:
+```text
+http://localhost:8000
+```
+
+Opening `index.html` from the filesystem will not work: browsers block ES-module
+imports and `fetch` on the `file:` scheme.
+
+#### Serving it separately (optional)
+
+If you would rather serve the frontend yourself - a live-reload server, say -
+run any static server on port 8501:
 
 ```bash
 python -m http.server 8501 --directory frontend
+# or: npx serve frontend -l 8501
+# or: php -S localhost:8501 -t frontend
 ```
 
-Then open:
+The app detects that it is not on port 8000 and calls the API at
+`http://localhost:8000` instead.
 
-```text
-http://localhost:8501
-```
-
-Equivalent alternatives, if you prefer:
-
-```bash
-npx serve frontend -l 8501          # Node
-php -S localhost:8501 -t frontend   # PHP
-```
+**This is a second origin, which matters for the session.** The login is carried
+by an `HttpOnly` cookie, and a browser only sends that cookie to an origin the
+API has allowed with credentials. `http://localhost:8501` and
+`http://127.0.0.1:8501` are in the default `CORS_ALLOW_ORIGINS` for exactly this
+reason; serve the frontend from any other port and add it there, or a page
+reload will silently sign you out.
 
 **Use `localhost`, not your LAN IP.** Microphone capture in the AI Coach step
 requires a *secure context* - `https://`, or `http://` on `localhost` /
