@@ -5,6 +5,7 @@ Registers routers, middleware, error handlers, and startup events.
 """
 from __future__ import annotations
 
+import asyncio
 import traceback
 import time
 
@@ -60,14 +61,31 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.warning("Database initialization failed: {}", exc)
 
-    try:
-        from backend.rag.retriever import _load_vectorstore
-        _load_vectorstore()
-        logger.info("Vector store pre-loaded ✓")
-    except Exception as exc:
-        logger.warning("Vector store not ready ({}). Run `python -m backend.rag.ingest` first.", exc)
+    # Warming the vector store constructs a sentence-transformer, which took
+    # ~36 s of pure CPU. Calling it here blocked the event loop for that whole
+    # time: the server was accepting connections and answering none of them.
+    # It now warms in a worker thread, and retrieval loads it on demand anyway
+    # if a request arrives first.
+    async def _warm_vector_store() -> None:
+        from backend.rag.retriever import _load_vectorstore, retrieval_status
+        try:
+            await asyncio.to_thread(_load_vectorstore)
+            logger.info("Vector store pre-loaded")
+        except Exception as exc:
+            logger.warning(
+                "Vector store not ready ({}). Retrieval will run on the sparse "
+                "index alone -- run `python -m backend.rag.ingest` to fix it.",
+                exc,
+            )
+        status = retrieval_status()
+        if status["status"] != "ok":
+            logger.warning("RAG retrieval is {}: {}", status["status"], status["detail"])
+
+    warm_task = asyncio.create_task(_warm_vector_store())
 
     yield
+
+    warm_task.cancel()
     logger.info("Shutting down AI Dietitian API …")
 
 
@@ -165,6 +183,7 @@ async def health_check(probe_llm: bool = True) -> dict:
     process to be up (a load-balancer check, say). The probe is cached for a
     minute and bounded at 10s, so the default is safe to poll.
     """
+    from backend.rag.retriever import retrieval_status
     from backend.services.database import healthcheck as db_healthcheck
     from backend.services.llm_service import probe_provider
 
@@ -181,6 +200,12 @@ async def health_check(probe_llm: bool = True) -> dict:
         if llm_status.get("status") != "ok":
             degraded.append("llm")
 
+    # Half a retrieval index is the kind of fault that hides for months: every
+    # request still succeeds, the answers are just less well grounded.
+    rag_status = retrieval_status()
+    if rag_status["status"] != "ok":
+        degraded.append("retrieval")
+
     return {
         # A dead LLM means no AI feature in this product works. Reporting
         # "healthy" in that state is how the decommissioned model went unnoticed.
@@ -188,6 +213,7 @@ async def health_check(probe_llm: bool = True) -> dict:
         "degraded_components": degraded,
         "database": db_status,
         "llm": llm_status,
+        "retrieval": rag_status,
         "model": settings.active_model_name,
         "provider": settings.llm_provider,
         "meal_planning_provider": meal_provider,

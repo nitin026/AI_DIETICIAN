@@ -93,7 +93,16 @@ def build_chroma_store(chunks: list, embeddings: HuggingFaceEmbeddings) -> None:
     logger.info("ChromaDB persisted to {}", store_path)
 
 
-def ingest() -> None:
+def ingest() -> bool:
+    """
+    Build both indexes. Returns True only if both were written.
+
+    This used to swallow a dense-indexing failure, log a warning and then say
+    "Ingestion complete". That is how the repository ended up shipping
+    `bm25.pkl` with no `index.faiss`: the embedding step failed once, nothing
+    downstream treated it as a failure, and retrieval quietly ran on one arm
+    from then on. Half an index is not a complete ingestion.
+    """
     chunks = load_and_split_pdf(settings.pdf_path)
     build_bm25_store(chunks)
     try:
@@ -102,13 +111,16 @@ def ingest() -> None:
         if settings.vector_store_type != "faiss":
             build_chroma_store(chunks, embeddings)
     except Exception as exc:
-        logger.warning(
-            "Dense embeddings / vector store indexing skipped ({}: {}). "
-            "BM25 sparse index is ready and will be used for retrieval.",
-            type(exc).__name__,
-            exc,
+        logger.error(
+            "Dense vector store indexing FAILED ({}: {}). The sparse BM25 "
+            "index was built, so retrieval will work at reduced quality, but "
+            "this ingestion is INCOMPLETE -- rerun it once the cause is fixed "
+            "(usually no network access to download '{}').",
+            type(exc).__name__, exc, settings.embedding_model,
         )
-    logger.info("Ingestion complete")
+        return False
+    logger.info("Ingestion complete: dense and sparse indexes written")
+    return True
 
 
 def _tokenize(text: str) -> list[str]:
@@ -116,4 +128,5 @@ def _tokenize(text: str) -> list[str]:
 
 
 if __name__ == "__main__":
-    ingest()
+    # Exit non-zero on a partial build so a deployment step or CI job notices.
+    raise SystemExit(0 if ingest() else 1)

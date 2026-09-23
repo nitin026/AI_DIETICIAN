@@ -184,6 +184,16 @@ Run this once after adding or changing the guideline PDF:
 python -m backend.rag.ingest
 ```
 
+This writes two indexes into `rag/vector_store/`: `index.faiss` (dense) and
+`bm25.pkl` (sparse). Retrieval uses both and reranks the combined candidates,
+so a build that produces only one leaves the system answering from a weaker
+set of passages. The command exits non-zero if either is missing — check it,
+because the usual cause is no network access to download the embedding model,
+which fails long after the PDF has been read successfully.
+
+`GET /health` reports `retrieval.status` as `ok`, `degraded` or `unavailable`,
+and `degraded_components` includes `retrieval` whenever an arm is down.
+
 ### 6. Start the backend
 
 ```bash
