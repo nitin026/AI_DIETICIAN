@@ -1,7 +1,8 @@
 """Conversational AI nutrition assistant endpoints."""
 from __future__ import annotations
 
-import asyncio
+import json
+from dataclasses import dataclass
 from typing import AsyncIterator
 
 from fastapi import APIRouter, Depends
@@ -300,7 +301,33 @@ def _context_from_request(request: ChatRequest, user_id: str) -> dict:
     return profile_context
 
 
-async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
+@dataclass
+class _ChatTurn:
+    """
+    Everything one reply needs, prepared before the model is called.
+
+    Split out so the streaming endpoint can do the preparation, start the
+    model, and forward text as it arrives. Previously the only entry point ran
+    preparation and generation to completion together, which left /chat/stream
+    no choice but to animate a finished string.
+    """
+
+    user_id: str
+    user_context: dict
+    detected_language: str
+    english_message: str
+    prompt: str
+    task: str
+    warnings: list[str]
+
+    def warning_prefix(self) -> str:
+        if not self.warnings:
+            return ""
+        return "**Health warning:** " + " ".join(self.warnings) + "\n\n"
+
+
+async def _prepare_turn(request: ChatRequest, user_id: str) -> _ChatTurn:
+    """Everything up to the model call: language, history, retrieval, prompt."""
     user_context = _context_from_request(request, user_id)
     detected_language = normalize_language_code(request.preferred_language) or detect_language(request.message)
     english_message = (
@@ -348,35 +375,51 @@ async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
 
     task = "clinical" if _is_clinical_query(rag_message, user_context) else "chat"
 
-    answer = ""
+    return _ChatTurn(
+        user_id=user_id,
+        user_context=user_context,
+        detected_language=detected_language,
+        english_message=english_message,
+        prompt=prompt,
+        task=task,
+        warnings=warnings,
+    )
+
+
+async def _generate_answer(turn: _ChatTurn) -> str:
+    """The model's reply, in English, with no warnings or translation yet."""
     try:
-        answer = await llm_service.generate(prompt, system=CHAT_SYSTEM, task=task)
+        return await llm_service.generate(turn.prompt, system=CHAT_SYSTEM, task=turn.task)
     except Exception as exc:
-        logger.warning(f"Primary LLM task '{task}' failed ({exc}); falling back to chat task.")
+        logger.warning(
+            "Primary LLM task '{}' failed ({}); falling back to chat task.", turn.task, exc
+        )
         try:
-            answer = await llm_service.generate(prompt, system=CHAT_SYSTEM, task="chat")
+            return await llm_service.generate(turn.prompt, system=CHAT_SYSTEM, task="chat")
         except Exception as exc2:
-            logger.error(f"Fallback LLM call failed: {exc2}")
-            answer = ""
+            logger.error("Fallback LLM call failed: {}", exc2)
+            return ""
 
-    if not answer or not answer.strip():
-        answer = "AI Coach is temporarily unavailable. Please try again in a moment."
 
-    if warnings:
-        answer = "**Health warning:** " + " ".join(warnings) + "\n\n" + answer
-    if detected_language != "en":
-        answer = await translate_text(answer, detected_language, "en")
+async def _finish_turn(turn: _ChatTurn, body: str) -> ChatResponse:
+    """Add the warnings, translate if needed, persist, and shape the response."""
+    if not body or not body.strip():
+        body = "AI Coach is temporarily unavailable. Please try again in a moment."
+
+    answer = turn.warning_prefix() + body
+    if turn.detected_language != "en":
+        answer = await translate_text(answer, turn.detected_language, "en")
 
     saved = storage.append(
         "chat_messages",
-        {"user_id": user_id, "role": "assistant", "content": answer},
+        {"user_id": turn.user_id, "role": "assistant", "content": answer},
     )
 
     return ChatResponse(
-        user_id=user_id,
+        user_id=turn.user_id,
         message_id=saved["id"],
         answer=answer,
-        warnings=warnings,
+        warnings=turn.warnings,
         suggested_actions=[
             "Regenerate this meal",
             "Explain why this meal fits me",
@@ -384,9 +427,16 @@ async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
             "Reduce sodium",
             "Increase protein",
         ],
-        detected_language=detected_language,
-        english_message=english_message if detected_language != "en" else None,
+        detected_language=turn.detected_language,
+        english_message=(
+            turn.english_message if turn.detected_language != "en" else None
+        ),
     )
+
+
+async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
+    turn = await _prepare_turn(request, user_id)
+    return await _finish_turn(turn, await _generate_answer(turn))
 
 
 @router.post("", response_model=ChatResponse)
@@ -397,21 +447,112 @@ async def chat(
     return await _answer(request, assert_can_access(request.user_id, auth_id))
 
 
+def sse(event: str, payload: dict) -> str:
+    """
+    One server-sent event, framed so that the content cannot break the frame.
+
+    The previous version emitted `f"data: {token} \\n\\n"` over
+    `answer.split(" ")`. Any token containing a newline — every markdown list
+    item, every paragraph break — terminated its own frame early and left the
+    remainder of the text sitting on the wire as an unparseable line. One
+    ordinary answer produced 71 malformed lines. The newlines were also lost
+    from the reconstructed text, and a trailing space was added to every
+    token.
+
+    JSON-encoding the payload removes the whole class of problem: the encoded
+    form contains no raw newline, so one event is always exactly one frame,
+    whatever the model writes.
+    """
+    return f"event: {event}\ndata: {json.dumps(payload, ensure_ascii=False)}\n\n"
+
+
 @router.post("/stream")
 async def chat_stream(
     request: ChatRequest,
     auth_id: str = Depends(current_user_id),
 ) -> StreamingResponse:
+    """
+    Stream the assistant's reply as the model writes it.
+
+    This used to call `_answer()` to completion and *then* dribble the
+    finished string out one word at a time with a 10 ms sleep between words.
+    Time to first token was the full generation time, and the animation added
+    three more seconds to a 300-word answer — the endpoint was strictly slower
+    than the non-streaming one, for a progress bar.
+
+    Two things genuinely cannot be streamed, and the response says which
+    applies rather than faking it:
+
+      * a reply that has to be translated, because translation needs the
+        whole text before it can start;
+      * a provider with no incremental API.
+
+    In both cases the answer arrives as one piece, with `streamed: false` in
+    the opening `meta` event.
+    """
     owner = assert_can_access(request.user_id, auth_id)
 
     async def event_stream() -> AsyncIterator[str]:
-        response = await _answer(request, owner)
-        for token in response.answer.split(" "):
-            yield f"data: {token} \n\n"
-            await asyncio.sleep(0.01)
-        yield f"event: done\ndata: {response.message_id}\n\n"
+        try:
+            turn = await _prepare_turn(request, owner)
+        except Exception as exc:
+            logger.error("Chat stream failed before generation: {}", exc)
+            yield sse("error", {"message": "Unable to start this reply. Please try again."})
+            return
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+        can_stream = turn.detected_language == "en" and llm_service.supports_streaming(
+            task=turn.task
+        )
+        yield sse("meta", {
+            "streamed": can_stream,
+            "detected_language": turn.detected_language,
+            "warnings": turn.warnings,
+        })
+
+        if can_stream:
+            # Warnings are known before the model is called and are prepended
+            # to the stored message, so they go out first. The concatenated
+            # deltas then match what is saved, character for character.
+            prefix = turn.warning_prefix()
+            if prefix:
+                yield sse("delta", {"text": prefix})
+
+            body = ""
+            try:
+                async for piece in llm_service.stream(
+                    turn.prompt, system=CHAT_SYSTEM, task=turn.task
+                ):
+                    body += piece
+                    yield sse("delta", {"text": piece})
+            except Exception as exc:
+                if body:
+                    # Text is already on the wire and cannot be un-sent, so a
+                    # retry would replay part of the answer. Say it was cut.
+                    logger.error("Chat stream broke mid-answer: {}", exc)
+                    yield sse("error", {"message": "The reply was cut short."})
+                    yield sse("done", {"message_id": None, "complete": False})
+                    return
+                logger.warning("Streaming failed before any output ({}); falling back.", exc)
+
+            if not body:
+                body = await _generate_answer(turn)
+                yield sse("delta", {"text": body})
+
+            response = await _finish_turn(turn, body)
+        else:
+            # The reply needs translating, or the provider has no incremental
+            # API. Either way it exists only once it is complete, so it is
+            # sent as one piece -- already translated, warnings included.
+            response = await _finish_turn(turn, await _generate_answer(turn))
+            yield sse("delta", {"text": response.answer})
+
+        yield sse("done", {"message_id": response.message_id, "complete": True})
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.get("/history/{user_id}")

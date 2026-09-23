@@ -6,10 +6,11 @@ Reads API keys directly from environment to bypass any caching issues.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import random
 import re
-from typing import Any
+from typing import Any, AsyncIterator
 
 import httpx
 from dotenv import load_dotenv
@@ -686,6 +687,170 @@ async def generate(
             fallback_provider,
         )
         return await call_text_provider(fallback_provider)
+
+
+#: Providers whose APIs we can consume incrementally. Anything else produces
+#: its answer in one piece, and this module says so rather than pretending.
+STREAMING_PROVIDERS = frozenset({"groq", "huggingface", "gemini", "ollama"})
+
+
+def supports_streaming(task: str | None = None, provider: str | None = None) -> bool:
+    return _get_task_provider(task=task, provider=provider) in STREAMING_PROVIDERS
+
+
+async def stream(
+    prompt: str,
+    system: str = "",
+    *,
+    task: str | None = None,
+    provider: str | None = None,
+) -> AsyncIterator[str]:
+    """
+    Yield the model's answer in pieces, as the model produces them.
+
+    Deliberately *not* wrapped in the retry decorator. Retrying a stream that
+    has already yielded text would replay part of the answer to the caller,
+    and there is no way to un-send it. If the request fails before the first
+    piece arrives the caller can fall back to `generate()`; once text is
+    flowing, a failure is a failure.
+
+    Providers outside STREAMING_PROVIDERS yield their whole answer as a single
+    piece. That is honest: the answer really did arrive all at once.
+    """
+    provider = _get_task_provider(task=task, provider=provider)
+    task_label = task or "default"
+    logger.info(
+        "LLM stream: {} | provider: {} | prompt_len: {}", task_label, provider, len(prompt)
+    )
+
+    if provider not in STREAMING_PROVIDERS:
+        yield await generate(prompt, system, task=task, provider=provider)
+        return
+
+    model = _get_model_for_provider(provider, task=task_label)
+    async with _throttle:
+        if provider == "gemini":
+            iterator = _stream_gemini(prompt, system, model)
+        elif provider == "ollama":
+            iterator = _stream_ollama(prompt, system, model)
+        else:
+            iterator = _stream_openai_compatible(prompt, system, model, provider)
+        async for piece in iterator:
+            if piece:
+                yield piece
+
+
+def _chat_messages(prompt: str, system: str) -> list[dict[str, str]]:
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+    return messages
+
+
+async def _stream_openai_compatible(
+    prompt: str, system: str, model: str, provider: str
+) -> AsyncIterator[str]:
+    """Groq and the HuggingFace router both speak the OpenAI streaming format."""
+    if provider == "groq":
+        url = "https://api.groq.com/openai/v1/chat/completions"
+        key = _get_groq_key()
+    else:
+        url = "https://router.huggingface.co/v1/chat/completions"
+        key = _get_hf_token()
+    if not key:
+        raise ValueError(f"No API key configured for provider '{provider}'")
+
+    payload = {
+        "model": model,
+        "messages": _chat_messages(prompt, system),
+        "temperature": 0.2,
+        "max_tokens": int(os.environ.get("GROQ_MAX_TOKENS", "8000")),
+        "stream": True,
+    }
+    async with httpx.AsyncClient(timeout=_get_timeout()) as client:
+        async with client.stream(
+            "POST", url,
+            headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+            json=payload,
+        ) as response:
+            _throttle.observe(response.headers)
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    return
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                choices = chunk.get("choices") or []
+                if choices:
+                    yield choices[0].get("delta", {}).get("content") or ""
+
+
+async def _stream_gemini(prompt: str, system: str, model: str) -> AsyncIterator[str]:
+    key = _get_gemini_key()
+    if not key:
+        raise ValueError("GEMINI_API_KEY is empty")
+
+    payload: dict[str, Any] = {
+        "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+        "generationConfig": {
+            "temperature": 0.2,
+            "maxOutputTokens": int(os.environ.get("GEMINI_MAX_OUTPUT_TOKENS", "8192")),
+        },
+    }
+    if system:
+        payload["systemInstruction"] = {"parts": [{"text": system}]}
+
+    url = (
+        f"https://generativelanguage.googleapis.com/v1beta/models/"
+        f"{model}:streamGenerateContent"
+    )
+    async with httpx.AsyncClient(timeout=_get_timeout()) as client:
+        async with client.stream(
+            "POST", url, params={"key": key, "alt": "sse"}, json=payload
+        ) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                try:
+                    chunk = json.loads(line[5:].strip())
+                except json.JSONDecodeError:
+                    continue
+                for candidate in chunk.get("candidates", []):
+                    for part in candidate.get("content", {}).get("parts", []):
+                        yield part.get("text") or ""
+
+
+async def _stream_ollama(prompt: str, system: str, model: str) -> AsyncIterator[str]:
+    """Ollama streams newline-delimited JSON rather than SSE."""
+    async with httpx.AsyncClient(timeout=_get_timeout()) as client:
+        async with client.stream(
+            "POST",
+            f"{_get_ollama_url()}/api/chat",
+            json={
+                "model": model or _get_ollama_model(),
+                "messages": _chat_messages(prompt, system),
+                "stream": True,
+                "options": {"temperature": 0.2},
+            },
+        ) as response:
+            response.raise_for_status()
+            async for line in response.aiter_lines():
+                if not line.strip():
+                    continue
+                try:
+                    chunk = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                yield chunk.get("message", {}).get("content") or ""
+                if chunk.get("done"):
+                    return
 
 
 async def generate_json(
