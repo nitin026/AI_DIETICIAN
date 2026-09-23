@@ -300,7 +300,7 @@ class _ProviderThrottle:
         Called for successes and rate-limit rejections alike — the headers are
         present on both, and reacting before the budget is gone is the point.
         """
-        if not os.environ.get("LLM_ADAPTIVE_THROTTLE", "1").strip().lower() in {"1", "true", "yes"}:
+        if os.environ.get("LLM_ADAPTIVE_THROTTLE", "1").strip().lower() not in {"1", "true", "yes"}:
             return
         try:
             remaining = headers.get("x-ratelimit-remaining-tokens")
