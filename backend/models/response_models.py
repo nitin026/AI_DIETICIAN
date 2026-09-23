@@ -121,6 +121,11 @@ class Meal(BaseModel):
     youtube_url: Optional[str] = None
     recommendation_score: Optional[float] = None
     affordability_score: Optional[float] = None
+    #: True when no dish could be offered for this slot without breaking one of
+    #: the user's allergy / dislike exclusions. The frontend must render this as
+    #: an empty slot with the reason, never as food.
+    unavailable: bool = False
+    unavailable_reason: Optional[str] = None
 
 
 class DayPlan(BaseModel):

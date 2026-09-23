@@ -150,6 +150,13 @@ class MealPlannerAgent:
 
         self._log_repeated_dishes(generated_days)
 
+        # ── Final exclusion gate ───────────────────────────────────────────
+        # Runs on every day regardless of which path produced it. The audit found
+        # the fallback branch returning unvalidated days; a gate here means no
+        # future branch can reintroduce that class of bug, because nothing leaves
+        # this method without passing it.
+        self._enforce_exclusions(generated_days, preference_profile)
+
         # ── Post-processing ────────────────────────────────────────────────
         # Recipe lookups for all 35 meals go out in one gather instead of seven
         # sequential five-item gathers.
@@ -157,6 +164,7 @@ class MealPlannerAgent:
             (day_index, meal_key, generated_days[day_index][meal_key]["name"])
             for day_index in range(len(generated_days))
             for meal_key in MEAL_KEYS
+            if not generated_days[day_index][meal_key].get("unavailable")
         ]
         # Capped: 35 simultaneous recipe lookups would invite a rate limit.
         recipe_semaphore = asyncio.Semaphore(RECIPE_LOOKUP_CONCURRENCY)
@@ -171,6 +179,13 @@ class MealPlannerAgent:
         )
         for (day_index, meal_key, _), url in zip(lookup_targets, urls):
             generated_days[day_index][meal_key]["youtube_url"] = None if isinstance(url, BaseException) else url
+
+        # Recompute totals: an emptied slot must not still be credited to the day.
+        for day_plan in generated_days:
+            for nutrient in ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g"):
+                day_plan["daily_totals"][nutrient] = round(
+                    sum(float(day_plan[key].get(nutrient) or 0) for key in MEAL_KEYS), 1
+                )
 
         week: list[dict] = []
         groceries: dict[str, str] = {}
@@ -192,6 +207,36 @@ class MealPlannerAgent:
 
         return MealPlanResponse(week=week, weekly_grocery_list=groceries)
 
+    def _enforce_exclusions(self, days: list[dict], preferences: PreferenceProfile) -> None:
+        """
+        Replace any meal containing an excluded term with an empty slot.
+
+        Mutates in place. This is deliberately a *replacement* and not an
+        exception: failing the whole request would tempt a caller to retry into
+        the same unvalidated fallback, whereas an empty slot is both safe and
+        visible to the user.
+        """
+        terms = self.exclusion_terms(preferences)
+        if not terms:
+            return
+        for day_plan in days:
+            for meal_key in MEAL_KEYS:
+                meal = day_plan.get(meal_key)
+                if not isinstance(meal, dict) or meal.get("unavailable"):
+                    continue
+                violation = self.first_violation(
+                    meal.get("name", ""), meal.get("ingredients", []), terms
+                )
+                if violation:
+                    logger.error(
+                        "Exclusion gate removed {} on {}: dish '{}' contains '{}'. "
+                        "This should have been caught upstream.",
+                        meal_key, day_plan.get("day"), meal.get("name"), violation,
+                    )
+                    day_plan[meal_key] = self._unavailable_meal(
+                        f"Removed because it contains '{violation}', which you asked to avoid."
+                    )
+
     @staticmethod
     def _log_repeated_dishes(days: list[dict]) -> None:
         """Concurrent days can't see each other — report collisions for tuning."""
@@ -210,45 +255,172 @@ class MealPlannerAgent:
                     seen[name] = day_plan["day"]
 
     def _fallback_week(self, daily_targets: dict, preferences: PreferenceProfile) -> list[dict]:
-        """Build a safe template week when the hosted LLM is rate-limited or unavailable."""
-        vegetarian = preferences.dietary_preference.value in {"vegetarian", "vegan"}
-        eggetarian = preferences.dietary_preference.value == "eggetarian"
+        """
+        Build a template week when the hosted LLM is rate-limited or unavailable.
+
+        SAFETY
+        ------
+        This used to hand back a fixed menu that never passed through
+        `_validate_constraints` — that gate ran only on LLM output. Because this
+        branch executes precisely when the LLM is down, the safety check was
+        absent exactly when it was needed. A peanut-allergic user was served
+        "Poha with peanuts", HTTP 200, no warning.
+
+        The menu is now a *pool*. Each slot takes the first candidate that
+        contains none of the user's excluded terms, and a slot with no safe
+        candidate is emitted as explicitly unavailable rather than filled.
+        """
+        preference = preferences.dietary_preference.value
+        vegetarian = preference in {"vegetarian", "vegan"}
+        eggetarian = preference == "eggetarian"
         regional = preferences.regional_cuisine.lower()
-        if "south" in regional or "tamil" in regional or "kerala" in regional:
-            base_days = [
-                ("Vegetable oats upma", "Sambar rice with cucumber salad", "Ragi dosa with chutney"),
-                ("Idli with sambar", "Curd rice with beans poriyal", "Vegetable pongal"),
-                ("Ragi porridge with nuts", "Lemon millet rice with dal", "Adai dosa with avial"),
-                ("Poha with peanuts", "Brown rice rasam with cabbage poriyal", "Vegetable uttapam"),
-                ("Dosa with sambar", "Millet khichdi with curd", "Tomato rice with sprouts salad"),
-                ("Vegetable semiya upma", "Rice, dal, and mixed vegetable kootu", "Ragi idli with sambar"),
-                ("Pesarattu with chutney", "Curd millet bowl with vegetables", "Vegetable stew with appam"),
+        south = any(token in regional for token in ("south", "tamil", "kerala", "andhra", "karnataka"))
+
+        if south:
+            breakfasts = [
+                ("Vegetable oats upma", ["oats", "onion", "carrot", "mustard seeds", "oil"]),
+                ("Idli with sambar", ["idli rice", "urad dal", "toor dal", "mixed vegetables"]),
+                ("Ragi porridge with almonds", ["ragi flour", "almond", "jaggery", "water"]),
+                ("Vegetable semiya upma", ["semiya", "beans", "carrot", "oil"]),
+                ("Pesarattu with chutney", ["green gram", "rice", "ginger", "coriander"]),
+                ("Millet pongal", ["millet", "moong dal", "pepper", "cumin", "oil"]),
+                ("Adai with vegetable chutney", ["chana dal", "toor dal", "rice", "coriander"]),
+            ]
+            lunches = [
+                ("Sambar rice with cucumber salad", ["rice", "toor dal", "mixed vegetables", "cucumber"]),
+                ("Lemon millet rice with dal", ["millet", "moong dal", "lemon", "oil"]),
+                ("Brown rice rasam with cabbage poriyal", ["brown rice", "toor dal", "tomato", "cabbage"]),
+                ("Rice, dal, and mixed vegetable kootu", ["rice", "moong dal", "mixed vegetables"]),
+                ("Vegetable bisi bele bath", ["rice", "toor dal", "mixed vegetables", "oil"]),
+                ("Tamarind rice with dal and salad", ["rice", "tamarind", "toor dal", "salad"]),
+            ]
+            dinners = [
+                ("Ragi dosa with chutney", ["ragi flour", "rice", "coriander", "oil"]),
+                ("Vegetable pongal", ["rice", "moong dal", "pepper", "mixed vegetables"]),
+                ("Vegetable uttapam", ["rice", "urad dal", "onion", "tomato"]),
+                ("Tomato rice with sprouts salad", ["rice", "tomato", "sprouts", "oil"]),
+                ("Millet upma with dal", ["millet", "moong dal", "mixed vegetables", "oil"]),
+                ("Vegetable stew with appam", ["rice", "coconut", "mixed vegetables"]),
             ]
         else:
-            base_days = [
-                ("Vegetable dalia", "Rajma brown rice with salad", "Phulka with mixed veg and dal"),
-                ("Besan chilla with curd", "Chole with millet roti", "Moong dal khichdi with salad"),
-                ("Poha with peanuts", "Dal, rice, and bhindi sabzi", "Paneer bhurji with phulka"),
-                ("Oats porridge with nuts", "Kadhi with rice and kachumber", "Vegetable pulao with raita"),
-                ("Sprouts chaat with toast", "Soya matar curry with roti", "Dal tadka with lauki sabzi"),
-                ("Stuffed vegetable paratha with curd", "Sambar millet bowl", "Chana dal with rice"),
-                ("Moong dal cheela", "Vegetable khichdi with curd", "Palak dal with phulka"),
+            breakfasts = [
+                ("Vegetable dalia", ["broken wheat", "mixed vegetables", "oil", "cumin"]),
+                ("Besan chilla with mint chutney", ["besan", "onion", "tomato", "coriander", "oil"]),
+                ("Oats porridge with almonds", ["oats", "almond", "cinnamon", "water"]),
+                ("Sprouts chaat with toast", ["sprouts", "onion", "tomato", "lemon", "multigrain bread"]),
+                ("Moong dal cheela", ["moong dal", "ginger", "coriander", "oil"]),
+                ("Vegetable poha", ["poha", "onion", "peas", "curry leaves", "oil"]),
+                ("Stuffed vegetable paratha", ["atta", "mixed vegetables", "oil"]),
+                ("Ragi porridge with jaggery", ["ragi flour", "jaggery", "water"]),
             ]
-        if not vegetarian and not eggetarian:
-            base_days[2] = ("Egg bhurji with roti", "Chicken curry with rice and salad", "Dal with vegetable roti")
-            base_days[5] = ("Oats omelette", "Fish curry with rice and salad", "Vegetable dalia")
-        elif eggetarian:
-            base_days[2] = ("Egg bhurji with roti", base_days[2][1], base_days[2][2])
+            lunches = [
+                ("Rajma brown rice with salad", ["rajma", "brown rice", "onion", "tomato", "salad"]),
+                ("Chole with millet roti", ["chickpea", "millet", "onion", "tomato"]),
+                ("Dal, rice, and lauki sabzi", ["toor dal", "rice", "lauki", "oil"]),
+                ("Soya matar curry with roti", ["soy chunks", "peas", "atta", "tomato"]),
+                ("Sambar millet bowl", ["millet", "toor dal", "mixed vegetables"]),
+                ("Chana masala with jeera rice", ["chickpea", "rice", "cumin", "tomato"]),
+                ("Masoor dal with rice and salad", ["masoor dal", "rice", "salad", "oil"]),
+            ]
+            dinners = [
+                ("Phulka with mixed veg and dal", ["atta", "mixed vegetables", "toor dal"]),
+                ("Moong dal khichdi with salad", ["moong dal", "rice", "salad", "cumin"]),
+                ("Vegetable pulao", ["rice", "mixed vegetables", "oil", "spices"]),
+                ("Dal tadka with tinda sabzi", ["toor dal", "tinda", "oil", "cumin"]),
+                ("Chana dal with rice", ["chana dal", "rice", "onion", "oil"]),
+                ("Palak dal with phulka", ["spinach", "moong dal", "atta"]),
+                ("Mixed vegetable curry with roti", ["mixed vegetables", "atta", "tomato", "oil"]),
+            ]
 
-        return [
-            self._fallback_day(day_name, meals, daily_targets, preferences)
-            for day_name, meals in zip(DAYS, base_days)
+        # Dairy-bearing options are appended, not inlined, so the vegan screen
+        # simply never selects them rather than emptying whole slots.
+        if preference != "vegan":
+            breakfasts += [
+                ("Besan chilla with curd", ["besan", "curd", "onion", "coriander"]),
+                ("Multigrain toast with curd and fruit", ["multigrain bread", "curd", "seasonal fruit"]),
+            ]
+            lunches += [
+                ("Kadhi with rice and kachumber", ["besan", "curd", "rice", "cucumber", "onion"]),
+                ("Vegetable khichdi with curd", ["rice", "moong dal", "curd", "mixed vegetables"]),
+            ]
+            dinners += [
+                ("Paneer bhurji with phulka", ["paneer", "onion", "tomato", "atta"]),
+                ("Vegetable pulao with raita", ["rice", "mixed vegetables", "curd", "cucumber"]),
+            ]
+
+        if not vegetarian and not eggetarian:
+            breakfasts = [("Egg bhurji with roti", ["egg", "onion", "tomato", "atta"]), *breakfasts]
+            lunches = [
+                ("Chicken curry with rice and salad", ["chicken", "rice", "onion", "tomato", "salad"]),
+                ("Fish curry with rice and salad", ["fish", "rice", "tomato", "salad"]),
+                *lunches,
+            ]
+        elif eggetarian:
+            breakfasts = [("Egg bhurji with roti", ["egg", "onion", "tomato", "atta"]), *breakfasts]
+
+        snacks_morning = [
+            ("Seasonal fruit bowl", ["seasonal fruit"]),
+            ("Roasted chana with lemon", ["roasted chana", "lemon"]),
+            ("Roasted makhana", ["makhana", "oil"]),
+            ("Guava with chaat masala", ["guava", "chaat masala"]),
+            ("Boiled corn with lemon", ["corn", "lemon"]),
         ]
+        snacks_evening = [
+            ("Cucumber and carrot sticks", ["cucumber", "carrot", "lemon"]),
+            ("Steamed corn salad", ["corn", "onion", "tomato", "lemon"]),
+            ("Vegetable soup", ["mixed vegetables", "pepper"]),
+            ("Roasted peanuts with lemon", ["peanut", "lemon"]),
+        ]
+        if preference != "vegan":
+            snacks_morning.append(("Fruit with curd", ["seasonal fruit", "curd"]))
+            snacks_evening.append(("Buttermilk with sprouts chaat", ["buttermilk", "sprouts", "lemon"]))
+
+        terms = self.exclusion_terms(preferences)
+        pools = {
+            "breakfast": breakfasts,
+            "mid_morning_snack": snacks_morning,
+            "lunch": lunches,
+            "evening_snack": snacks_evening,
+            "dinner": dinners,
+        }
+
+        used: set[str] = set()
+        week: list[dict] = []
+        for day_name in DAYS:
+            chosen: dict[str, tuple[str, list[str]] | None] = {
+                meal_key: self._pick_safe_dish(pool, terms, used)
+                for meal_key, pool in pools.items()
+            }
+            week.append(self._fallback_day(day_name, chosen, daily_targets, preferences))
+        return week
+
+    @staticmethod
+    def _pick_safe_dish(
+        pool: list[tuple[str, list[str]]], terms: list[str], used: set[str]
+    ) -> tuple[str, list[str]] | None:
+        """
+        First dish in `pool` that is safe for this user and not already used.
+
+        Falls back to repeating a safe dish before it gives up, because a repeated
+        safe meal is a far better outcome than an excluded one. Returns None only
+        when every candidate in the pool is excluded.
+        """
+        safe = [
+            (name, ingredients) for name, ingredients in pool
+            if MealPlannerAgent.first_violation(name, ingredients, terms) is None
+        ]
+        if not safe:
+            return None
+        for candidate in safe:
+            if candidate[0].lower() not in used:
+                used.add(candidate[0].lower())
+                return candidate
+        return safe[0]          # pool exhausted: repeat rather than serve an exclusion
 
     def _fallback_day(
         self,
         day_name: str,
-        meals: tuple[str, str, str],
+        meals: dict[str, tuple[str, list[str]] | None],
         daily_targets: dict,
         preferences: PreferenceProfile,
     ) -> dict:
@@ -258,19 +430,43 @@ class MealPlannerAgent:
         fat = float(daily_targets.get("fat_g") or 55)
         fiber = float(daily_targets.get("fiber_g") or 25)
         water = float(daily_targets.get("water_ml") or 2500)
-        specs = {
-            "breakfast": (meals[0], 0.25, ["grain or millet", "dal/curd/protein", "seasonal vegetables"]),
-            "mid_morning_snack": ("Fruit with roasted chana", 0.10, ["seasonal fruit", "roasted chana"]),
-            "lunch": (meals[1], 0.30, ["whole grain or rice", "dal/beans/protein", "salad", "vegetables"]),
-            "evening_snack": ("Buttermilk with sprouts chaat", 0.10, ["buttermilk", "sprouts", "lemon", "spices"]),
-            "dinner": (meals[2], 0.25, ["whole grain", "dal/protein", "cooked vegetables"]),
+        #: Share of the day's energy allocated to each slot. These are still
+        #: target-derived rather than computed from the food — that is audit
+        #: item 6 and is tracked separately.
+        shares = {
+            "breakfast": 0.25,
+            "mid_morning_snack": 0.10,
+            "lunch": 0.30,
+            "evening_snack": 0.10,
+            "dinner": 0.25,
         }
+        terms = self.exclusion_terms(preferences)
         day: dict = {"day": day_name}
-        for meal_key, (name, share, ingredients) in specs.items():
+        for meal_key, share in shares.items():
+            chosen = meals.get(meal_key)
+            if chosen is None:
+                # Every candidate for this slot was excluded for this user. An
+                # empty slot is safe; a guessed one is not.
+                day[meal_key] = self._unavailable_meal(
+                    "No template dish for this slot is free of your listed allergies "
+                    "and dislikes. Try again once the AI planner is reachable."
+                )
+                continue
+
+            name, ingredients = chosen
             normalized_ingredients = [
                 normalize_ingredient_for_budget(item, preferences.budget.value, preferences.dietary_preference.value)
                 for item in ingredients
             ]
+            # Budget substitution can introduce an ingredient the dish name never
+            # mentioned, so re-screen after normalising rather than before.
+            violation = self.first_violation(name, normalized_ingredients, terms)
+            if violation:
+                day[meal_key] = self._unavailable_meal(
+                    f"The template dish for this slot contains '{violation}', which you asked to avoid."
+                )
+                continue
+
             estimated_cost = estimate_meal_cost(normalized_ingredients, preferences.regional_cuisine)
             day[meal_key] = {
                 "name": name,
@@ -300,6 +496,32 @@ class MealPlannerAgent:
         }
         day["grocery_recommendations"] = []
         return day
+
+    @staticmethod
+    def _unavailable_meal(reason: str) -> dict:
+        """
+        An explicitly empty meal slot.
+
+        Rendered by the frontend as "no safe option", never as food. Zeroed
+        macros keep the day's totals honest instead of crediting the user with
+        calories they were never given a meal for.
+        """
+        return {
+            "name": "No safe option available",
+            "ingredients": [],
+            "calories": 0.0,
+            "protein_g": 0.0,
+            "carbs_g": 0.0,
+            "fat_g": 0.0,
+            "fiber_g": 0.0,
+            "preparation_time_minutes": 0,
+            "difficulty": "easy",
+            "estimated_cost_inr": 0.0,
+            "affordability_score": 0.0,
+            "recipe_steps": [],
+            "unavailable": True,
+            "unavailable_reason": reason,
+        }
 
     def _retrieve_context(self, preferences: PreferenceProfile) -> list[str]:
         queries = [
@@ -504,10 +726,16 @@ class MealPlannerAgent:
                 })
         return groceries
 
-    def _validate_constraints(
-        self, day_plan: dict, preferences: PreferenceProfile, daily_targets: dict
-    ) -> None:
-        """Reject meals that violate explicit user exclusions before returning them."""
+    @staticmethod
+    def exclusion_terms(preferences: PreferenceProfile) -> list[str]:
+        """
+        Every term this user must never be served.
+
+        Extracted from `_validate_constraints` so that the deterministic fallback
+        can be screened with exactly the same rules as LLM output. Two copies of
+        this list would eventually disagree, and the copy that drifted would be
+        the one deciding whether an allergic person is served an allergen.
+        """
         exclusions = [*preferences.allergies, *preferences.dislikes]
         preference = preferences.dietary_preference.value
         if preference in {"vegetarian", "eggetarian", "vegan"}:
@@ -515,16 +743,36 @@ class MealPlannerAgent:
         if preference in {"vegetarian", "vegan"}:
             exclusions.append("egg")
         if preference == "vegan":
-            exclusions.extend(["milk", "curd", "yogurt", "paneer", "ghee", "butter", "cheese", "cream", "dairy"])
+            # "buttermilk", "lassi" and "khoa" are dairy that the word-boundary
+            # match misses: \bmilk\b does not fire inside "buttermilk", and
+            # \bbutter\b does not either. Naming them explicitly is the fix —
+            # relaxing the word boundary would make "egg" match "eggplant".
+            exclusions.extend([
+                "milk", "buttermilk", "chaas", "lassi", "curd", "dahi", "yogurt",
+                "paneer", "khoa", "malai", "ghee", "butter", "cheese", "cream", "dairy",
+            ])
+        return [term for term in (item.strip().lower() for item in exclusions) if term]
 
-        parts: list[str] = []
+    @staticmethod
+    def first_violation(name: str, ingredients: list[str], terms: list[str]) -> str | None:
+        """Return the first excluded term appearing in a dish, or None if it is safe."""
+        searchable = " ".join([name or "", *(ingredients or [])]).lower()
+        for term in terms:
+            if re.search(rf"\b{re.escape(term)}\b", searchable):
+                return term
+        return None
+
+    def _validate_constraints(
+        self, day_plan: dict, preferences: PreferenceProfile, daily_targets: dict
+    ) -> None:
+        """Reject meals that violate explicit user exclusions before returning them."""
+        terms = self.exclusion_terms(preferences)
         for key in MEAL_KEYS:
-            parts.extend([day_plan[key]["name"], *day_plan[key]["ingredients"]])
-        searchable = " ".join(parts).lower()
-        for exclusion in exclusions:
-            term = exclusion.strip().lower()
-            if term and re.search(rf"\b{re.escape(term)}\b", searchable):
-                raise ValueError(f"meal includes excluded ingredient '{term}'")
+            violation = self.first_violation(
+                day_plan[key]["name"], day_plan[key]["ingredients"], terms
+            )
+            if violation:
+                raise ValueError(f"meal includes excluded ingredient '{violation}'")
         for meal_key in MEAL_KEYS:
             if not day_plan[meal_key]["name"] or not day_plan[meal_key]["ingredients"]:
                 raise ValueError(f"{meal_key} must include an LLM-generated dish and ingredients")
