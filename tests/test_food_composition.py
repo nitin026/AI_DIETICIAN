@@ -254,3 +254,19 @@ def test_macro_gap_is_reported(monkeypatch):
         assert detail["difference"] == pytest.approx(
             detail["plan_average"] - detail["target"], abs=0.2
         )
+
+
+def test_two_labels_for_the_same_food_are_not_counted_twice():
+    """
+    An LLM may list both "atta" and "roti", or "chana" and "chole". Counting
+    them separately doubles the staple and tells the user to weigh out the same
+    ingredient twice.
+    """
+    with_duplicate = estimate_meal_nutrition(["atta", "roti", "toor dal", "oil"], 500.0)
+    without = estimate_meal_nutrition(["atta", "toor dal", "oil"], 500.0)
+
+    assert "roti" not in with_duplicate.portions
+    assert with_duplicate.portions == without.portions
+    assert with_duplicate.calories == without.calories
+    # A duplicate is understood, not unknown — it must not downgrade confidence.
+    assert with_duplicate.confidence == "computed"

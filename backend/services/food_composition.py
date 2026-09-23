@@ -276,14 +276,27 @@ def estimate_meal_nutrition(
     if not items or target_kcal <= 0:
         return MealNutrition(None, None, None, None, None, confidence="unavailable", unresolved=items)
 
+    # Two labels can name the same food — an LLM may list both "atta" and
+    # "roti", or "chana" and "chole". Treating them as separate ingredients
+    # doubles the staple and tells the user to weigh out the same thing twice,
+    # so the first label wins and later duplicates are dropped.
     resolved: list[tuple[str, FoodComposition]] = []
     unresolved: list[str] = []
+    seen_foods: set[str] = set()
+    duplicates: list[str] = []
     for item in items:
         food = find_composition(item)
         if food is None:
             unresolved.append(item)
+        elif food.name in seen_foods:
+            duplicates.append(item)
         else:
+            seen_foods.add(food.name)
             resolved.append((item, food))
+
+    # A duplicate is understood, not unknown, so it must not drag the resolved
+    # fraction down and push an otherwise fine meal to "unavailable".
+    items = [item for item in items if item not in duplicates]
 
     if not resolved or len(resolved) / len(items) < MIN_RESOLVED_FRACTION:
         return MealNutrition(
