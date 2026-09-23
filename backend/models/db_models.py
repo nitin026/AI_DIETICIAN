@@ -26,6 +26,8 @@ class User(Base):
     email: Mapped[str] = mapped_column(String(255), unique=True, index=True, nullable=False)
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     name: Mapped[str] = mapped_column(String(100), default="", nullable=False)
+    #: "patient" (default) or one of deps.CLINICIAN_ROLES. Gates cross-patient views.
+    role: Mapped[str] = mapped_column(String(32), default="patient", nullable=False, server_default="patient")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     onboarding_completed: Mapped[bool] = mapped_column(Boolean, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

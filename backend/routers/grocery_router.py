@@ -1,10 +1,12 @@
 """routers/grocery_router.py"""
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
+
+from backend.deps import current_user_id
 from backend.agents.grocery_agent import GroceryAgent
 from backend.models.request_models import GroceryListRequest
 from backend.models.response_models import GroceryListResponse
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user_id)])
 agent = GroceryAgent()
 
 

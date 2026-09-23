@@ -79,7 +79,21 @@ class Settings(BaseSettings):
 
     # ── Frontend Static Path ──────────────────────────────────────
     frontend_dir: str = "./frontend"
-    default_user_id: str = "guest-user"
+
+    # ── Demo personas ─────────────────────────────────────────────
+    # Seeds fictional patient accounts and mints tokens for them. Fine for a
+    # pitch environment; turn it off anywhere real accounts exist.
+    enable_demo_personas: bool = True
+
+    # ── CORS ──────────────────────────────────────────────────────
+    # Comma-separated origin allowlist. "*" was the old value; with credentials
+    # in play that let any site on the internet drive this API using a logged-in
+    # user's browser. Set CORS_ALLOW_ORIGINS to your deployed frontend origin.
+    cors_allow_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [origin.strip() for origin in self.cors_allow_origins.split(",") if origin.strip()]
 
     # ── Production Readiness ──────────────────────────────────────
     storage_path: str = "./data/app_state.json"

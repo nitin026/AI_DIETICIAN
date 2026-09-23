@@ -5,13 +5,13 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from backend.deps import current_user_id
+from backend.deps import assert_can_access, current_user_id
 from backend.models.request_models import UserId
 from backend.models.response_models import VisualMealAnalysis
 from backend.services.chat_image_service import analyze_chat_upload
 from backend.services.storage_service import storage
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user_id)])
 
 
 @router.post("/chat-image")
@@ -48,10 +48,13 @@ class DirectMealLogRequest(BaseModel):
 
 
 @router.post("/chat-image/log-adherence")
-async def log_visual_adherence(request: AdherenceLogRequest) -> dict:
+async def log_visual_adherence(
+    request: AdherenceLogRequest,
+    auth_id: str = Depends(current_user_id),
+) -> dict:
     analysis = request.analysis
     meal_data = {
-        "user_id": request.user_id,
+        "user_id": assert_can_access(request.user_id, auth_id),
         "date": request.date,
         "meal_type": "visual_log",
         "meal_name": analysis.dish_name,
@@ -67,10 +70,13 @@ async def log_visual_adherence(request: AdherenceLogRequest) -> dict:
 
 
 @router.post("/chat-image/log-meal")
-async def log_meal_direct(request: DirectMealLogRequest) -> dict:
+async def log_meal_direct(
+    request: DirectMealLogRequest,
+    auth_id: str = Depends(current_user_id),
+) -> dict:
     today_str = request.date or date.today().isoformat()
     meal_data = {
-        "user_id": request.user_id,
+        "user_id": assert_can_access(request.user_id, auth_id),
         "date": today_str,
         "meal_type": request.meal_type,
         "meal_name": request.meal_name,

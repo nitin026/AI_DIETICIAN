@@ -1,0 +1,55 @@
+"""
+tests/conftest.py
+
+`TestClient(app)` only runs the FastAPI lifespan when used as a context manager,
+so the suite never triggered `init_db()`. Tests passed only because a previous
+`uvicorn` run had left a migrated database on disk — which meant a newly added
+column broke the suite on a clean checkout while the application itself was fine.
+
+Bring the schema up once per session instead. This is cheap (no vector store, no
+model download) and makes the suite independent of whatever happens to be sitting
+in ./data.
+"""
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _initialise_schema():
+    from backend.services.database import init_db
+
+    init_db()
+
+
+@pytest.fixture
+def auth_user():
+    """
+    Register a throwaway user and return (user_id, headers).
+
+    Endpoints carrying clinical data now require a real signed token, so tests
+    must authenticate the way the frontend does.
+    """
+    import uuid
+
+    from fastapi.testclient import TestClient
+
+    from backend.main import app
+
+    def _make(client: TestClient | None = None) -> tuple[str, dict]:
+        client = client or TestClient(app)
+        email = f"fixture_{uuid.uuid4().hex[:10]}@example.com"
+        resp = client.post(
+            "/api/auth/signup",
+            json={"email": email, "password": "TestPass123!", "name": "Fixture User"},
+        )
+        assert resp.status_code == 201, resp.text
+        body = resp.json()
+        return body["user"]["id"], {"Authorization": f"Bearer {body['access_token']}"}
+
+    return _make

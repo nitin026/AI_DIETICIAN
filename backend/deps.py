@@ -1,14 +1,28 @@
 """
 backend/deps.py
-Request-scoped identity and authentication for the API.
-Verifies signed JWT access tokens from Authorization Bearer header or X-Auth-Token.
+Request-scoped identity, authentication and authorization for the API.
+
+Authentication is by signed JWT only, supplied as `Authorization: Bearer <token>`
+or `X-Auth-Token`.
+
+SECURITY NOTE
+-------------
+This module used to accept an unsigned `X-User-Id` header (or `?user_id=`) as a
+fallback credential. Anything the client can type is not a credential: it let any
+caller read and write any other user's clinical data simply by naming them. That
+fallback has been removed. `validate_user_id` remains, but it is *input
+validation* for ids carried in request bodies — never proof of identity.
+
+Authorization is separate from authentication. Handlers that accept a `user_id`
+in the path or body must pass it through `assert_can_access` so a request cannot
+act on behalf of somebody else.
 """
 from __future__ import annotations
 
 import re
 from typing import Optional
 
-from fastapi import Depends, Header, HTTPException, Query, status
+from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Session
 
 from backend.models.db_models import User
@@ -16,12 +30,39 @@ from backend.services.auth_service import decode_access_token
 from backend.services.database import get_db
 
 USER_ID_PATTERN = re.compile(r"^[A-Za-z0-9_.:@-]{6,64}$")
-BLOCKED_USER_IDS = {"demo-user", "demo_user", "default", "anonymous", "null", "undefined"}
+BLOCKED_USER_IDS = {
+    "demo-user",
+    "demo_user",
+    "default",
+    "anonymous",
+    "null",
+    "undefined",
+    "guest-user",
+}
 UNASSIGNED_USER_ID = "unassigned"
+
+#: Roles permitted to read data across patients (clinic dashboard, observability).
+CLINICIAN_ROLES = frozenset({"clinician", "admin"})
+
+_UNAUTHENTICATED = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="Authentication required. Please log in.",
+    headers={"WWW-Authenticate": "Bearer"},
+)
+_INVALID_TOKEN = HTTPException(
+    status_code=status.HTTP_401_UNAUTHORIZED,
+    detail="Invalid or expired authentication token. Please log in again.",
+    headers={"WWW-Authenticate": "Bearer"},
+)
 
 
 def validate_user_id(value: str) -> str:
-    """Normalise and validate a user id."""
+    """
+    Normalise and validate a user id carried in a request body.
+
+    This is a *shape* check only. It says nothing about whether the caller is
+    allowed to act for that id — see `assert_can_access`.
+    """
     candidate = (value or "").strip()
     if not candidate:
         raise ValueError("user_id is required")
@@ -33,12 +74,12 @@ def validate_user_id(value: str) -> str:
 
 
 def extract_token_from_header(auth_header: str | None, x_auth_token: str | None) -> str | None:
-    """Extract raw JWT token from Authorization header or X-Auth-Token."""
+    """Extract a raw JWT from the Authorization header or X-Auth-Token."""
     if auth_header:
         parts = auth_header.strip().split()
         if len(parts) == 2 and parts[0].lower() == "bearer":
             return parts[1]
-        elif len(parts) == 1:
+        if len(parts) == 1:
             return parts[0]
     if x_auth_token:
         return x_auth_token.strip()
@@ -48,101 +89,83 @@ def extract_token_from_header(auth_header: str | None, x_auth_token: str | None)
 async def get_current_user(
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     x_auth_token: Optional[str] = Header(default=None, alias="X-Auth-Token"),
-    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
-    user_id: Optional[str] = Query(default=None),
     db: Session = Depends(get_db),
 ) -> User:
     """
-    FastAPI dependency: resolve and authenticate the active User.
-    Raises HTTP 401 if unauthenticated.
+    FastAPI dependency: resolve and authenticate the active User from a JWT.
+
+    Raises 401 when there is no token, the token is invalid or expired, or the
+    subject no longer maps to an active account.
     """
     token = extract_token_from_header(authorization, x_auth_token)
-    if token:
-        payload = decode_access_token(token)
-        if not payload or "sub" not in payload:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Invalid or expired authentication token. Please log in again.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        user_uuid = payload["sub"]
-        user = db.get(User, user_uuid)
-        if not user or not user.is_active:
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="User account not found or inactive.",
-                headers={"WWW-Authenticate": "Bearer"},
-            )
-        return user
+    if not token:
+        raise _UNAUTHENTICATED
 
-    # Fallback to direct X-User-Id if user exists in DB
-    direct_id = x_user_id or user_id
-    if direct_id:
-        try:
-            valid_id = validate_user_id(direct_id)
-            user = db.get(User, valid_id)
-            if user and user.is_active:
-                return user
-        except ValueError:
-            pass
+    payload = decode_access_token(token)
+    if not payload or "sub" not in payload:
+        raise _INVALID_TOKEN
 
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Authentication required. Please log in.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    user = db.get(User, payload["sub"])
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account not found or inactive.",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
 
 
 async def current_user_id(
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     x_auth_token: Optional[str] = Header(default=None, alias="X-Auth-Token"),
-    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
-    user_id: Optional[str] = Query(default=None),
-    db: Session = Depends(get_db),
 ) -> str:
-    """FastAPI dependency: resolve the caller's validated user ID."""
+    """
+    FastAPI dependency: the authenticated caller's user id.
+
+    Cheaper than `get_current_user` — it trusts the signature without a database
+    round-trip. Use it when you only need the id; use `get_current_user` when you
+    need the account record or its role.
+    """
     token = extract_token_from_header(authorization, x_auth_token)
-    if token:
-        payload = decode_access_token(token)
-        if payload and "sub" in payload:
-            return payload["sub"]
+    if not token:
+        raise _UNAUTHENTICATED
+
+    payload = decode_access_token(token)
+    if not payload or "sub" not in payload:
+        raise _INVALID_TOKEN
+    return str(payload["sub"])
+
+
+async def require_clinician(user: User = Depends(get_current_user)) -> User:
+    """
+    FastAPI dependency for endpoints that read across patients.
+
+    The clinic dashboard and the observability snapshot expose every patient's
+    risk level, adherence and message history. Those are not patient-facing
+    views, so authenticating is not enough — the account must hold a clinician
+    role.
+    """
+    if (user.role or "patient").lower() not in CLINICIAN_ROLES:
         raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid or expired token.",
-            headers={"WWW-Authenticate": "Bearer"},
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This view is restricted to clinician accounts.",
         )
-
-    # For existing prototype compatibility / anonymous tests
-    raw = x_user_id or user_id
-    if raw:
-        try:
-            return validate_user_id(raw)
-        except ValueError as exc:
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
-
-    raise HTTPException(
-        status_code=status.HTTP_401_UNAUTHORIZED,
-        detail="Missing authentication credentials.",
-        headers={"WWW-Authenticate": "Bearer"},
-    )
+    return user
 
 
-async def optional_user_id(
-    authorization: Optional[str] = Header(default=None, alias="Authorization"),
-    x_auth_token: Optional[str] = Header(default=None, alias="X-Auth-Token"),
-    x_user_id: Optional[str] = Header(default=None, alias="X-User-Id"),
-    user_id: Optional[str] = Query(default=None),
-) -> str | None:
-    """Same as current_user_id but returns None instead of raising 401."""
-    token = extract_token_from_header(authorization, x_auth_token)
-    if token:
-        payload = decode_access_token(token)
-        if payload and "sub" in payload:
-            return payload["sub"]
-    raw = x_user_id or user_id
-    if raw:
-        try:
-            return validate_user_id(raw)
-        except ValueError:
-            return None
-    return None
+def assert_can_access(requested_user_id: str | None, authenticated_user_id: str) -> str:
+    """
+    Authorize a request that names a `user_id` in its path or body.
+
+    Returns the id to operate on. A missing id defaults to the caller's own; a
+    mismatched one is a 403 rather than a 404, because the resource does exist —
+    this caller simply may not touch it.
+    """
+    if not requested_user_id:
+        return authenticated_user_id
+    if str(requested_user_id) != str(authenticated_user_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not allowed to access another user's data.",
+        )
+    return authenticated_user_id

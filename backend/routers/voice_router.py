@@ -4,12 +4,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from backend.deps import current_user_id
+from backend.deps import assert_can_access, current_user_id
 from backend.models.request_models import UserId
 from backend.services.language_service import transcribe_audio
 from backend.services.voice_assistant_service import handle_voice_query
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user_id)])
 
 class VoiceAssistantRequest(BaseModel):
     user_id: UserId
@@ -36,8 +36,13 @@ async def transcribe_voice(
 
 
 @router.post("/assistant")
-async def voice_assistant(request: VoiceAssistantRequest) -> dict:
+async def voice_assistant(
+    request: VoiceAssistantRequest,
+    auth_id: str = Depends(current_user_id),
+) -> dict:
+    payload = request.model_dump()
+    payload["user_id"] = assert_can_access(request.user_id, auth_id)
     try:
-        return handle_voice_query(request.model_dump())
+        return handle_voice_query(payload)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc

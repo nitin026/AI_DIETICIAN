@@ -8,9 +8,10 @@ for pitch meetings, demonstrations, and clinical testing.
 from __future__ import annotations
 
 from typing import Any, Optional
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, status
 from pydantic import BaseModel, Field
 
+from backend.config import get_settings
 from backend.services.demo_persona_service import activate_persona, list_personas, PERSONAS
 from backend.services.auth_service import create_access_token
 
@@ -26,7 +27,12 @@ ID_ALIASES: dict[str, str] = {
 class ActivatePersonaRequest(BaseModel):
     persona_id: Optional[str] = Field(default=None, description="ID of persona: metabolic_reversal, vegan_athlete, healthy_aging")
     persona_key: Optional[str] = Field(default=None, description="Alias or key of persona: rahul, ananya, sunita")
-    user_id: Optional[str] = Field(default=None, description="Optional target user ID to seed for")
+
+    # SECURITY: `user_id` used to be accepted here and passed straight through to
+    # create_access_token as the token subject. That made this unauthenticated
+    # endpoint an account-takeover primitive: POST {"user_id": "<any-uuid>"}
+    # returned a valid 14-day JWT for that account. A persona may now only ever
+    # seed and mint a token for its own fixed demo id.
 
 
 @router.get("/personas")
@@ -38,12 +44,19 @@ async def get_personas() -> dict[str, Any]:
 @router.post("/activate")
 async def activate_persona_endpoint(request: ActivatePersonaRequest) -> dict[str, Any]:
     """Activate a demo persona with full profile, 14 days of adherence logs, and meal plan."""
+    if not get_settings().enable_demo_personas:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Demo personas are disabled on this deployment.",
+        )
+
     raw_key = request.persona_key or request.persona_id or "metabolic_reversal"
     resolved_id = ID_ALIASES.get(raw_key.lower(), raw_key)
     if resolved_id not in PERSONAS:
         resolved_id = "metabolic_reversal"
 
-    result = activate_persona(resolved_id, target_user_id=request.user_id)
+    # No caller-supplied target: the persona seeds only its own fixed demo id.
+    result = activate_persona(resolved_id)
     persona = PERSONAS[resolved_id]
     active_uid = result["user_id"]
 

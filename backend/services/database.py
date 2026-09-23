@@ -207,6 +207,30 @@ def _alembic_is_managing() -> bool:
         return False
 
 
+#: Columns added after the first release, as {table: {column: DDL type + default}}.
+#: create_all only creates *missing tables* — it will not add a column to a table
+#: that already exists, so a dev database created before a column was introduced
+#: stays silently out of date until the first query against it fails. These are
+#: replayed additively on SQLite startup. Production goes through Alembic.
+_SQLITE_ADDITIVE_COLUMNS: dict[str, dict[str, str]] = {
+    "users": {"role": "VARCHAR(32) NOT NULL DEFAULT 'patient'"},
+}
+
+
+def _apply_sqlite_additive_columns() -> None:
+    """Add any missing post-release columns to an existing SQLite database."""
+    with engine.begin() as conn:
+        for table, columns in _SQLITE_ADDITIVE_COLUMNS.items():
+            if not conn.dialect.has_table(conn, table):
+                continue                      # create_all will build it correctly
+            existing = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")}
+            for column, ddl in columns.items():
+                if column in existing:
+                    continue
+                conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+                logger.info("Added missing column {}.{} to the local database.", table, column)
+
+
 def init_db(force_create_all: bool = False) -> None:
     """
     Bring the schema up on startup.
@@ -226,6 +250,8 @@ def init_db(force_create_all: bool = False) -> None:
 
     if IS_SQLITE or force_create_all:
         Base.metadata.create_all(bind=engine)
+        if IS_SQLITE:
+            _apply_sqlite_additive_columns()
         logger.info(f"Database ready ({safe_url}) — tables ensured via create_all.")
         return
 

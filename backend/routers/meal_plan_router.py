@@ -5,12 +5,12 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from backend.agents.clinical_analyst import ClinicalAnalystAgent
 from backend.agents.meal_planner import MealPlannerAgent
-from backend.deps import current_user_id
+from backend.deps import assert_can_access, current_user_id
 from backend.models.request_models import MealPlanRequest
 from backend.models.response_models import MealPlanResponse
 from backend.services import job_service
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user_id)])
 analyst = ClinicalAnalystAgent()
 planner = MealPlannerAgent()
 
@@ -125,10 +125,14 @@ class SwapMealRequest(BaseModel):
 
 
 @router.post("/swap-meal")
-async def swap_meal_slot(request: SwapMealRequest) -> dict:
+async def swap_meal_slot(
+    request: SwapMealRequest,
+    auth_id: str = Depends(current_user_id),
+) -> dict:
     """
     Returns 3 tailored alternative Indian dishes matching calories, protein, and dietary preferences.
     """
+    assert_can_access(request.user_id, auth_id)
     alternatives = find_meal_swaps(
         current_dish_name=request.current_dish_name,
         meal_slot=request.meal_slot,

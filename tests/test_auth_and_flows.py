@@ -154,13 +154,14 @@ def test_goal_adjusted_targets_and_asian_indian_bmi():
     assert res_gain["daily_targets"]["protein_g"] >= res_maintain["daily_targets"]["protein_g"]
 
 
-def test_chat_fallback_is_clean_and_not_generic_baseline(client):
+def test_chat_fallback_is_clean_and_not_generic_baseline(client, auth_user):
+    user_id, headers = auth_user(client)
     chat_payload = {
-        "user_id": "test-user-isolated-1",
+        "user_id": user_id,
         "message": "why is my current target so high?",
         "preferred_language": "en"
     }
-    resp = client.post("/chat", json=chat_payload)
+    resp = client.post("/chat", json=chat_payload, headers=headers)
     assert resp.status_code == 200
     data = resp.json()
     reply = data.get("reply", "")
@@ -172,11 +173,20 @@ def test_chat_fallback_is_clean_and_not_generic_baseline(client):
         assert reply == "AI Coach is temporarily unavailable. Please try again in a moment."
 
 
-def test_tenant_data_isolation(client):
-    user_a_id = f"user_a_{uuid.uuid4().hex[:6]}"
-    user_b_id = f"user_b_{uuid.uuid4().hex[:6]}"
+def test_tenant_data_isolation(client, auth_user):
+    """
+    Two authenticated users must not see each other's logs.
 
-    res_a = client.post("/adherence", json={
+    The previous version of this test posted both records with no credentials
+    and then read them back by user_id. It only ever proved that a WHERE clause
+    works — it would have passed unchanged while any anonymous caller could read
+    or write either record. Both users are now real accounts with real tokens,
+    and the cross-tenant read is asserted to be refused.
+    """
+    user_a_id, headers_a = auth_user(client)
+    user_b_id, headers_b = auth_user(client)
+
+    res_a = client.post("/adherence", headers=headers_a, json={
         "user_id": user_a_id,
         "date": "2026-09-12",
         "meal_type": "lunch",
@@ -187,7 +197,7 @@ def test_tenant_data_isolation(client):
     })
     assert res_a.status_code == 200
 
-    res_b = client.post("/adherence", json={
+    res_b = client.post("/adherence", headers=headers_b, json={
         "user_id": user_b_id,
         "date": "2026-09-12",
         "meal_type": "dinner",
@@ -198,12 +208,12 @@ def test_tenant_data_isolation(client):
     })
     assert res_b.status_code == 200
 
-    resp_a = client.get(f"/adherence/{user_a_id}").json()
-    items_a = resp_a.get("items", resp_a) if isinstance(resp_a, dict) else resp_a
-    assert len(items_a) == 1
-    assert items_a[0]["meal_name"] == "Dal and Roti"
+    items_a = client.get(f"/adherence/{user_a_id}", headers=headers_a).json()["items"]
+    assert [item["meal_name"] for item in items_a] == ["Dal and Roti"]
 
-    resp_b = client.get(f"/adherence/{user_b_id}").json()
-    items_b = resp_b.get("items", resp_b) if isinstance(resp_b, dict) else resp_b
-    assert len(items_b) == 1
-    assert items_b[0]["meal_name"] == "Paneer Bhurji"
+    items_b = client.get(f"/adherence/{user_b_id}", headers=headers_b).json()["items"]
+    assert [item["meal_name"] for item in items_b] == ["Paneer Bhurji"]
+
+    # The part the old test never checked.
+    assert client.get(f"/adherence/{user_b_id}", headers=headers_a).status_code == 403
+    assert client.get(f"/adherence/{user_a_id}", headers=headers_b).status_code == 403

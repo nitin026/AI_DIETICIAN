@@ -107,9 +107,11 @@ def test_demo_persona_activation():
     assert "calories" in seeded["daily_targets"]
 
 
-def test_metabolic_and_demo_api_endpoints(client):
+def test_metabolic_and_demo_api_endpoints(client, auth_user):
+    user_id, headers = auth_user(client)
+
     # 1. Glucose simulation
-    sim_resp = client.post("/api/metabolic/simulate-glucose", json={
+    sim_resp = client.post("/api/metabolic/simulate-glucose", headers=headers, json={
         "carbs_g": 55.0,
         "fiber_g": 8.0,
         "protein_g": 20.0,
@@ -121,7 +123,7 @@ def test_metabolic_and_demo_api_endpoints(client):
     assert sim_data["standard_peak_mg_dl"] > sim_data["sequenced_peak_mg_dl"]
 
     # 2. Risk assessment
-    risk_resp = client.post("/api/metabolic/risk-assessment", json={
+    risk_resp = client.post("/api/metabolic/risk-assessment", headers=headers, json={
         "bmi": 24.2,
         "age": 32,
         "gender": "female",
@@ -133,7 +135,7 @@ def test_metabolic_and_demo_api_endpoints(client):
     assert "metabolic_health_score" in risk_data
 
     # 3. Swap meal endpoint on /generate-meal-plan/swap-meal
-    swap_resp = client.post("/generate-meal-plan/swap-meal", json={
+    swap_resp = client.post("/generate-meal-plan/swap-meal", headers=headers, json={
         "day_name": "Monday",
         "meal_slot": "lunch",
         "current_dish_name": "Rajma rice",
@@ -150,8 +152,8 @@ def test_metabolic_and_demo_api_endpoints(client):
     assert len(demo_list_resp.json()["personas"]) >= 3
 
     # 5. Direct meal log via chat image router
-    log_resp = client.post("/api/chat-image/log-meal", json={
-        "user_id": "test-direct-log-user",
+    log_resp = client.post("/api/chat-image/log-meal", headers=headers, json={
+        "user_id": user_id,
         "date": "2026-09-16",
         "meal_type": "lunch",
         "meal_name": "Paneer Bhurji & Phulka",

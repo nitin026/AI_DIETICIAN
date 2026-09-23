@@ -4,11 +4,11 @@ from __future__ import annotations
 import asyncio
 from typing import AsyncIterator
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 from fastapi.responses import StreamingResponse
 from loguru import logger
 
-from backend.config import get_settings
+from backend.deps import assert_can_access, current_user_id
 from backend.models.request_models import ChatRequest
 from backend.models.response_models import ChatResponse
 from backend.prompts.chat_prompt import CHAT_SYSTEM, build_chat_prompt
@@ -31,7 +31,7 @@ from backend.services.storage_service import storage
 from backend.services.quality_control_service import critique_chat_response
 from backend.prompts.critic_prompts import build_chat_regeneration_prompt
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user_id)])
 
 
 MAX_HISTORY_CHARS = 1200
@@ -263,8 +263,7 @@ def _calculate_today_macros(adherence_records: list[dict], targets: dict | None)
     return consumed, remaining
 
 
-def _context_from_request(request: ChatRequest) -> dict:
-    user_id = request.user_id or get_settings().default_user_id
+def _context_from_request(request: ChatRequest, user_id: str) -> dict:
     feedback = storage.list_records("meal_feedback", user_id)
     adherence = storage.list_records("adherence_logs", user_id)
     saved_profile = storage.get_profile(user_id)
@@ -301,9 +300,8 @@ def _context_from_request(request: ChatRequest) -> dict:
     return profile_context
 
 
-async def _answer(request: ChatRequest) -> ChatResponse:
-    user_id = request.user_id or get_settings().default_user_id
-    user_context = _context_from_request(request)
+async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
+    user_context = _context_from_request(request, user_id)
     detected_language = normalize_language_code(request.preferred_language) or detect_language(request.message)
     english_message = (
         await translate_text(request.message, "en", detected_language)
@@ -392,14 +390,22 @@ async def _answer(request: ChatRequest) -> ChatResponse:
 
 
 @router.post("", response_model=ChatResponse)
-async def chat(request: ChatRequest) -> ChatResponse:
-    return await _answer(request)
+async def chat(
+    request: ChatRequest,
+    auth_id: str = Depends(current_user_id),
+) -> ChatResponse:
+    return await _answer(request, assert_can_access(request.user_id, auth_id))
 
 
 @router.post("/stream")
-async def chat_stream(request: ChatRequest) -> StreamingResponse:
+async def chat_stream(
+    request: ChatRequest,
+    auth_id: str = Depends(current_user_id),
+) -> StreamingResponse:
+    owner = assert_can_access(request.user_id, auth_id)
+
     async def event_stream() -> AsyncIterator[str]:
-        response = await _answer(request)
+        response = await _answer(request, owner)
         for token in response.answer.split(" "):
             yield f"data: {token} \n\n"
             await asyncio.sleep(0.01)
@@ -409,5 +415,5 @@ async def chat_stream(request: ChatRequest) -> StreamingResponse:
 
 
 @router.get("/history/{user_id}")
-async def chat_history(user_id: str) -> dict:
-    return {"messages": storage.list_records("chat_messages", user_id)}
+async def chat_history(user_id: str, auth_id: str = Depends(current_user_id)) -> dict:
+    return {"messages": storage.list_records("chat_messages", assert_can_access(user_id, auth_id))}

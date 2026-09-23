@@ -1,11 +1,15 @@
 ﻿"""Doctor and dietitian dashboard endpoints."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Depends, Query
+
+from backend.deps import require_clinician
 
 from backend.services.clinic_dashboard_service import build_clinic_overview, build_patient_dashboard
 
-router = APIRouter()
+# Every route here reads across patients, so authenticating is not enough:
+# the account must hold a clinician role.
+router = APIRouter(dependencies=[Depends(require_clinician)])
 
 
 @router.get("/patient/{user_id}")

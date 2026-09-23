@@ -10,7 +10,9 @@ API endpoints for Precision Metabolic Intelligence:
 from __future__ import annotations
 
 from typing import Any, Optional
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
+
+from backend.deps import assert_can_access, current_user_id
 from pydantic import BaseModel, Field
 
 from backend.services.metabolic_service import (
@@ -21,7 +23,7 @@ from backend.services.metabolic_service import (
 )
 from backend.services.storage_service import storage
 
-router = APIRouter()
+router = APIRouter(dependencies=[Depends(current_user_id)])
 
 
 class GlucoseSimulationRequest(BaseModel):
@@ -70,11 +72,15 @@ async def simulate_glucose_endpoint(request: GlucoseSimulationRequest) -> dict[s
 
 
 @router.get("/gut-diversity/{user_id}")
-async def gut_diversity_endpoint(user_id: str) -> dict[str, Any]:
+async def gut_diversity_endpoint(
+    user_id: str,
+    auth_id: str = Depends(current_user_id),
+) -> dict[str, Any]:
     """
     Calculates weekly unique plant biodiversity score across planned meals and adherence logs.
     Target: 30 distinct plant foods per week.
     """
+    user_id = assert_can_access(user_id, auth_id)
     profile = storage.get_profile(user_id) or {}
     adherence = storage.list_records("adherence_logs", user_id)
 
