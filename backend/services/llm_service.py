@@ -5,7 +5,10 @@ Reads API keys directly from environment to bypass any caching issues.
 """
 from __future__ import annotations
 
+import asyncio
 import os
+import random
+import re
 from typing import Any
 
 import httpx
@@ -13,7 +16,7 @@ from dotenv import load_dotenv
 from loguru import logger
 from tenacity import (
     retry,
-    retry_if_exception_type,
+    retry_if_exception,
     stop_after_attempt,
     wait_exponential,
 )
@@ -21,8 +24,24 @@ from tenacity import (
 from backend.services.langsmith_service import text_payload, trace_full_payloads, trace_run
 from backend.utils.validators import extract_json
 
-# Force reload .env every time this module is imported
-load_dotenv(override=True)
+# Load .env without override: a real environment variable must win.
+#
+# This was `load_dotenv(override=True)`, which stamped the checked-in .env over
+# the process environment on every import. In Docker, Kubernetes, Heroku or CI —
+# anywhere configuration arrives as environment variables — the file silently
+# won, so `GROQ_MODEL=... docker run` had no effect.
+load_dotenv()
+
+#: HTTP statuses worth retrying. 429 is the important one: the meal planner fans
+#: out 3 days at a time and each day can issue up to 3 generate + 3 critique
+#: calls, so a free-tier key rate-limits routinely. Treating that as permanent
+#: is what silently dropped 6 of 7 days onto the template fallback.
+RETRYABLE_STATUS = frozenset({408, 409, 425, 429, 500, 502, 503, 504})
+
+#: Ceiling on a server-supplied Retry-After or budget-reset hint. Sized to cover
+#: one full token-per-minute window — a shorter cap would give up while the
+#: budget was still refilling — but not so long that a request appears to hang.
+MAX_RETRY_AFTER_SECONDS = 65.0
 
 
 def _get_groq_key() -> str:
@@ -72,7 +91,7 @@ def _get_clinical_model(provider: str) -> str:
     if specific:
         return specific
     if provider == "groq":
-        return os.environ.get("GROQ_CLINICAL_MODEL", "llama-3.3-70b-versatile").strip()
+        return os.environ.get("GROQ_CLINICAL_MODEL", "openai/gpt-oss-120b").strip()
     if provider == "huggingface":
         return os.environ.get("HF_CLINICAL_MODEL_ID", "aaditya/Llama3-OpenBioLLM-70B").strip()
     return _get_model_for_provider(provider)
@@ -98,7 +117,7 @@ def _get_gemini_model() -> str:
 
 
 def _get_groq_model() -> str:
-    return os.environ.get("GROQ_MODEL", "llama-3.3-70b-versatile").strip()
+    return os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b").strip()
 
 
 def _get_ollama_url() -> str:
@@ -158,16 +177,217 @@ def _get_max_retries() -> int:
     return int(os.environ.get("LLM_MAX_RETRIES", "3"))
 
 
+def is_retryable(exc: BaseException) -> bool:
+    """
+    Whether a failed provider call is worth repeating.
+
+    Previously only `TimeoutException` and `NetworkError` were retried, so an
+    HTTP 429 — which arrives as `HTTPStatusError` — counted as a permanent
+    failure and dropped straight to the caller's fallback. A rate limit is the
+    single most retryable condition there is.
+
+    A 4xx that is not in RETRYABLE_STATUS stays permanent: retrying a 401 or a
+    404 for a decommissioned model just delays the error by ten seconds.
+    """
+    if isinstance(exc, (httpx.TimeoutException, httpx.NetworkError)):
+        return True
+    if isinstance(exc, httpx.HTTPStatusError):
+        return exc.response.status_code in RETRYABLE_STATUS
+    return False
+
+
+def retry_after_seconds(exc: BaseException) -> float | None:
+    """Honour a provider's `Retry-After`, in either the seconds or HTTP-date form."""
+    if not isinstance(exc, httpx.HTTPStatusError):
+        return None
+    raw = exc.response.headers.get("retry-after")
+    if not raw:
+        return None
+    try:
+        return max(0.0, min(float(raw), MAX_RETRY_AFTER_SECONDS))
+    except ValueError:
+        pass
+    try:
+        from email.utils import parsedate_to_datetime
+        from datetime import datetime, timezone
+
+        target = parsedate_to_datetime(raw)
+        if target.tzinfo is None:
+            target = target.replace(tzinfo=timezone.utc)
+        delay = (target - datetime.now(timezone.utc)).total_seconds()
+        return max(0.0, min(delay, MAX_RETRY_AFTER_SECONDS))
+    except Exception:
+        return None
+
+
+def _wait_with_retry_after(retry_state) -> float:  # noqa: ANN001  (tenacity callback)
+    """
+    Exponential backoff, overridden by the server's own Retry-After when present.
+
+    Jitter matters here: the meal planner fires several days concurrently, and
+    without it every one of them would wake at the same instant and rate-limit
+    each other again.
+    """
+    exc = retry_state.outcome.exception() if retry_state.outcome else None
+    server_delay = retry_after_seconds(exc) if exc else None
+    if server_delay is not None:
+        return server_delay + random.uniform(0, 0.5)
+    backoff = wait_exponential(multiplier=1, min=2, max=10)(retry_state)
+    return backoff + random.uniform(0, 0.75)
+
+
+def _log_retry(retry_state) -> None:  # noqa: ANN001  (tenacity callback)
+    exc = retry_state.outcome.exception() if retry_state.outcome else None
+    status = exc.response.status_code if isinstance(exc, httpx.HTTPStatusError) else "-"
+    logger.warning(
+        "LLM call failed (attempt {}/{}, status {}): {}. Retrying.",
+        retry_state.attempt_number, _get_max_retries(), status, exc,
+    )
+
+
 def _retry_decorator():
     return retry(
-        retry=retry_if_exception_type((httpx.TimeoutException, httpx.NetworkError)),
+        retry=retry_if_exception(is_retryable),
         stop=stop_after_attempt(_get_max_retries()),
-        wait=wait_exponential(multiplier=1, min=2, max=10),
+        wait=_wait_with_retry_after,
+        before_sleep=_log_retry,
         reraise=True,
     )
 
 
+#: Pause once the remaining token budget drops below this fraction of the limit.
+_BUDGET_PAUSE_FRACTION = 0.15
+
+
+class _ProviderThrottle:
+    """
+    Process-wide pacing for provider calls: a concurrency cap, an optional
+    minimum gap, and a pause driven by the provider's own rate-limit headers.
+
+    `MEAL_PLAN_CONCURRENCY` only limits how many *days* are generated at once.
+    Each day issues up to 3 generate plus 3 critique calls, so one meal-plan
+    request can put well over a dozen calls in flight and rate-limit itself.
+
+    The adaptive part matters more than the cap. Groq's free tier here is
+    8,000 tokens per minute, while one 7-day plan costs roughly 17,000 tokens
+    before any retry — so blind retrying cannot win: the budget is consumed
+    faster than it refills. Reading `x-ratelimit-remaining-tokens` and
+    `x-ratelimit-reset-tokens` off every response lets the client wait for the
+    window to roll over instead of spending its attempts on calls that are
+    certain to 429.
+    """
+
+    def __init__(self) -> None:
+        self._semaphore: asyncio.Semaphore | None = None
+        self._lock: asyncio.Lock | None = None
+        self._next_allowed = 0.0
+        self._pause_until = 0.0
+        self._configured_limit = 0
+
+    def _ensure(self) -> tuple[asyncio.Semaphore, asyncio.Lock]:
+        limit = max(1, int(os.environ.get("LLM_MAX_CONCURRENT_REQUESTS", "4")))
+        if self._semaphore is None or limit != self._configured_limit:
+            self._semaphore = asyncio.Semaphore(limit)
+            self._configured_limit = limit
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        return self._semaphore, self._lock
+
+    def observe(self, headers) -> None:  # noqa: ANN001  (httpx.Headers)
+        """
+        Learn the remaining budget from a response.
+
+        Called for successes and rate-limit rejections alike — the headers are
+        present on both, and reacting before the budget is gone is the point.
+        """
+        if not os.environ.get("LLM_ADAPTIVE_THROTTLE", "1").strip().lower() in {"1", "true", "yes"}:
+            return
+        try:
+            remaining = headers.get("x-ratelimit-remaining-tokens")
+            limit = headers.get("x-ratelimit-limit-tokens")
+            reset = headers.get("x-ratelimit-reset-tokens")
+            if remaining is None or limit is None or reset is None:
+                return
+            remaining_f, limit_f = float(remaining), float(limit)
+            if limit_f <= 0 or remaining_f > limit_f * _BUDGET_PAUSE_FRACTION:
+                return
+            seconds = _parse_reset_seconds(reset)
+            if seconds is None:
+                return
+        except (TypeError, ValueError):
+            return
+
+        try:
+            now = asyncio.get_running_loop().time()
+        except RuntimeError:
+            return
+        self._pause_until = max(self._pause_until, now + seconds)
+        logger.info(
+            "Token budget nearly spent ({}/{} left); pausing provider calls for {:.1f}s.",
+            remaining, limit, seconds,
+        )
+
+    async def __aenter__(self) -> "_ProviderThrottle":
+        semaphore, lock = self._ensure()
+        await semaphore.acquire()
+        min_interval = float(os.environ.get("LLM_MIN_REQUEST_INTERVAL_SECONDS", "0") or 0)
+        async with lock:
+            now = asyncio.get_running_loop().time()
+            wait_for = max(0.0, self._pause_until - now)
+            if min_interval > 0:
+                wait_for = max(wait_for, self._next_allowed - now)
+                self._next_allowed = max(now, self._next_allowed, self._pause_until) + min_interval
+        if wait_for > 0:
+            await asyncio.sleep(wait_for)
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        if self._semaphore is not None:
+            self._semaphore.release()
+
+
+def _parse_reset_seconds(raw: str) -> float | None:
+    """
+    Parse a rate-limit reset value such as "41.1s", "2m59.56s" or "1500ms".
+
+    Providers are not consistent here and an unparsed value must not become a
+    zero-second wait, which would defeat the pause entirely.
+    """
+    text = str(raw).strip().lower()
+    if not text:
+        return None
+    match = re.fullmatch(
+        r"(?:(\d+(?:\.\d+)?)m(?!s))?(?:(\d+(?:\.\d+)?)m?s)?", text
+    )
+    if match and any(match.groups()):
+        minutes = float(match.group(1) or 0)
+        tail = float(match.group(2) or 0)
+        seconds = minutes * 60 + (tail / 1000 if text.endswith("ms") else tail)
+    else:
+        try:
+            seconds = float(text)
+        except ValueError:
+            return None
+    return max(0.0, min(seconds, MAX_RETRY_AFTER_SECONDS))
+
+
+_throttle = _ProviderThrottle()
+
+
+def _rate_limited(func):
+    """Apply the shared throttle to one provider call. Sits inside the retry."""
+
+    async def wrapper(*args, **kwargs):
+        async with _throttle:
+            return await func(*args, **kwargs)
+
+    wrapper.__name__ = getattr(func, "__name__", "provider_call")
+    wrapper.__doc__ = func.__doc__
+    return wrapper
+
+
 @_retry_decorator()
+@_rate_limited
 async def call_gemini(prompt: str, system: str = "", *, json_mode: bool = False) -> str:
     """Call Google Gemini via the Generative Language REST API."""
     key = _get_gemini_key()
@@ -217,6 +437,7 @@ async def call_gemini(prompt: str, system: str = "", *, json_mode: bool = False)
 
 
 @_retry_decorator()
+@_rate_limited
 async def call_groq(prompt: str, system: str = "", *, json_mode: bool = False, model: str | None = None) -> str:
     """Call Groq API (free, fast — recommended)."""
     key = _get_groq_key()
@@ -255,6 +476,9 @@ async def call_groq(prompt: str, system: str = "", *, json_mode: bool = False, m
             },
             json=payload,
         )
+        # Observed before raise_for_status so a 429's own headers still teach the
+        # throttle how long the budget needs to refill.
+        _throttle.observe(response.headers)
         response.raise_for_status()
         result = response.json()["choices"][0]["message"]["content"]
         logger.debug("Groq response received | len={}", len(result))
@@ -262,6 +486,7 @@ async def call_groq(prompt: str, system: str = "", *, json_mode: bool = False, m
 
 
 @_retry_decorator()
+@_rate_limited
 async def call_huggingface(prompt: str, system: str = "", *, model: str | None = None) -> str:
     """Call HuggingFace Router API (new 2025 format)."""
     token = _get_hf_token()
@@ -293,6 +518,7 @@ async def call_huggingface(prompt: str, system: str = "", *, model: str | None =
         return response.json()["choices"][0]["message"]["content"]
 
 
+@_rate_limited
 async def call_biomistral(prompt: str, system: str = "") -> str:
     """Call the completion-only local BioMistral model through Ollama."""
     timeout = int(os.environ.get("BIOMISTRAL_TIMEOUT_SECONDS", "300"))
@@ -321,6 +547,7 @@ async def call_biomistral(prompt: str, system: str = "") -> str:
 
 
 @_retry_decorator()
+@_rate_limited
 async def call_ollama(prompt: str, system: str = "") -> str:
     """Call local Ollama server."""
     messages = []
@@ -340,6 +567,69 @@ async def call_ollama(prompt: str, system: str = "") -> str:
         )
         response.raise_for_status()
         return response.json()["message"]["content"]
+
+
+#: Cached provider reachability, as (checked_at_monotonic, result).
+_probe_cache: tuple[float, dict[str, Any]] | None = None
+_PROBE_TTL_SECONDS = 60.0
+
+
+async def probe_provider(task: str = "chat", *, force: bool = False) -> dict[str, Any]:
+    """
+    Cheap liveness check for the configured LLM, for /health.
+
+    The audit found `GROQ_MODEL` pointing at a decommissioned model. Every call
+    returned 404, every caller caught it and logged a warning, and /health went
+    on reporting "healthy" while no AI feature in the product worked. A health
+    check that cannot observe its most important dependency is decorative.
+
+    Cached for a minute and hard-bounded at 10s so /health stays cheap enough to
+    poll and cannot itself hang.
+    """
+    global _probe_cache
+
+    loop_time = asyncio.get_running_loop().time()
+    if not force and _probe_cache is not None:
+        checked_at, cached = _probe_cache
+        if loop_time - checked_at < _PROBE_TTL_SECONDS:
+            return cached
+
+    provider = _get_task_provider(task=task)
+    model = _get_model_for_provider(provider, task=task)
+    result: dict[str, Any] = {"provider": provider, "model": model}
+
+    try:
+        async with asyncio.timeout(10):
+            await generate("ping", task=task)
+        result["status"] = "ok"
+    except Exception as exc:
+        result["status"] = "error"
+        result["detail"] = _describe_provider_error(exc)
+        logger.error("LLM provider probe failed ({} {}): {}", provider, model, result["detail"])
+
+    _probe_cache = (loop_time, result)
+    return result
+
+
+def _describe_provider_error(exc: BaseException) -> str:
+    """A short, actionable reason — not a stack trace — for the health payload."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        if status == 404:
+            return (
+                "Model not found. It has probably been decommissioned by the provider; "
+                "check the configured model id against the provider's model list."
+            )
+        if status in (401, 403):
+            return "Provider rejected the API key."
+        if status == 429:
+            return "Provider rate limit reached."
+        return f"Provider returned HTTP {status}."
+    if isinstance(exc, httpx.TimeoutException):
+        return "Provider timed out."
+    if isinstance(exc, (httpx.NetworkError, asyncio.TimeoutError)):
+        return "Could not reach the provider."
+    return f"{type(exc).__name__}: {exc}"
 
 
 async def generate(

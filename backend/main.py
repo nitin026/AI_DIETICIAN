@@ -157,14 +157,37 @@ async def value_error_handler(request: Request, exc: ValueError) -> JSONResponse
 
 # ── Health & Info ────────────────────────────────────────────────────────────
 @app.get("/health", tags=["System"])
-async def health_check() -> dict:
+async def health_check(probe_llm: bool = True) -> dict:
+    """
+    Liveness and dependency status.
+
+    `probe_llm=false` skips the provider call for callers that only need the
+    process to be up (a load-balancer check, say). The probe is cached for a
+    minute and bounded at 10s, so the default is safe to poll.
+    """
     from backend.services.database import healthcheck as db_healthcheck
+    from backend.services.llm_service import probe_provider
 
     meal_provider, meal_model = get_task_model("meal_plan")
     db_status = db_healthcheck()
+
+    degraded: list[str] = []
+    if db_status["database"] != "ok":
+        degraded.append("database")
+
+    llm_status: dict = {"status": "not_checked"}
+    if probe_llm:
+        llm_status = await probe_provider(task="chat")
+        if llm_status.get("status") != "ok":
+            degraded.append("llm")
+
     return {
-        "status": "healthy" if db_status["database"] == "ok" else "degraded",
+        # A dead LLM means no AI feature in this product works. Reporting
+        # "healthy" in that state is how the decommissioned model went unnoticed.
+        "status": "healthy" if not degraded else "degraded",
+        "degraded_components": degraded,
         "database": db_status,
+        "llm": llm_status,
         "model": settings.active_model_name,
         "provider": settings.llm_provider,
         "meal_planning_provider": meal_provider,

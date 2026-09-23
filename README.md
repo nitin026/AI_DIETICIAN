@@ -145,7 +145,7 @@ Create a `.env` file in the project root. Example:
 ```env
 LLM_PROVIDER=groq
 GROQ_API_KEY=your_groq_api_key
-GROQ_MODEL=llama-3.3-70b-versatile
+GROQ_MODEL=openai/gpt-oss-120b
 
 GEMINI_API_KEY=
 GEMINI_MODEL=gemini-2.5-flash
@@ -297,7 +297,7 @@ Set the voice language with the EN / हिन्दी picker. It uses `en-IN` 
 |---|---|---|
 | `LLM_PROVIDER` | `groq` | Primary provider: `groq`, `gemini`, `huggingface`, `ollama`, or `biomistral` |
 | `GROQ_API_KEY` | empty | Groq API key |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Groq chat model |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq chat model |
 | `GEMINI_API_KEY` | empty | Google AI Studio API key |
 | `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini model |
 | `HF_API_TOKEN` | empty | HuggingFace token |

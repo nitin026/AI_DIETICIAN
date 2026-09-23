@@ -34,10 +34,10 @@ class Settings(BaseSettings):
 
     # ── Groq (Free & Fast - Recommended) ──────────────────────────
     groq_api_key: str = ""                      # from console.groq.com
-    groq_model: str = "llama-3.3-70b-versatile" # fast & reliable model
+    groq_model: str = "openai/gpt-oss-120b" # fast & reliable model
     clinical_llm_provider: str = "groq"
-    clinical_llm_model: str = "llama-3.3-70b-versatile"
-    groq_clinical_model: str = "llama-3.3-70b-versatile"
+    clinical_llm_model: str = "openai/gpt-oss-120b"
+    groq_clinical_model: str = "openai/gpt-oss-120b"
     hf_clinical_model_id: str = "aaditya/Llama3-OpenBioLLM-70B"
     cross_encoder_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
 
