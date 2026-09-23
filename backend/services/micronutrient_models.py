@@ -121,7 +121,7 @@ they do not replace assessment by a registered dietitian or physician.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Optional
 
@@ -138,6 +138,15 @@ REFERENCE_WEIGHT_KG: dict[str, float] = {"male": 65.0, "female": 55.0}
 #: Reference energy requirement at *moderate* physical activity, the level the
 #: ICMR vitamin/mineral tables are indexed against. [ICMR2020] Table 1b.
 REFERENCE_ENERGY_KCAL: dict[str, float] = {"male": 2710.0, "female": 2130.0}
+
+#: BMI above which per-kg scaling switches from measured to adjusted weight.
+OBESITY_BMI_THRESHOLD = 30.0
+#: Reference BMI for ideal body weight -- the midpoint of the healthy range.
+IDEAL_BMI = 22.5
+#: Share of excess weight treated as metabolically active tissue. The standard
+#: clinical dosing adjustment; roughly a third of weight gained above ideal is
+#: lean mass, and 0.4 is the convention [ASPEN2016].
+ADIPOSE_ACTIVE_FRACTION = 0.4
 
 
 class Method(str, Enum):
@@ -168,6 +177,18 @@ class Derivation:
     rationale: str
     modifiers: list[str] = field(default_factory=list)
 
+    #: The tolerable upper intake level for this nutrient, if one is published.
+    upper_limit: Optional[float] = None
+    #: "total" (the UL covers food + supplements, so the target is capped at it)
+    #: or "supplemental" (the UL covers supplements and fortificants only, so it
+    #: is reported as a supplementation warning and does not cap food intake).
+    upper_limit_basis: Optional[str] = None
+    upper_limit_citation: Optional[str] = None
+    #: True when the derived requirement exceeded the UL and was cut down to it.
+    capped_at_upper_limit: bool = False
+    #: What the requirement model asked for before the cap.
+    uncapped_value: Optional[float] = None
+
     def as_dict(self) -> dict[str, Any]:
         return {
             "key": self.key,
@@ -180,6 +201,11 @@ class Derivation:
             "citation": self.citation,
             "rationale": self.rationale,
             "modifiers": list(self.modifiers),
+            "upper_limit": self.upper_limit,
+            "upper_limit_basis": self.upper_limit_basis,
+            "upper_limit_citation": self.upper_limit_citation,
+            "capped_at_upper_limit": self.capped_at_upper_limit,
+            "uncapped_value": self.uncapped_value,
         }
 
 
@@ -213,6 +239,48 @@ class PersonSpec:
     @property
     def bmi(self) -> float:
         return self.weight_kg / ((self.height_cm / 100.0) ** 2)
+
+    @property
+    def ideal_weight_kg(self) -> float:
+        """Weight at the midpoint of the healthy BMI range for this height."""
+        return IDEAL_BMI * ((self.height_cm / 100.0) ** 2)
+
+    @property
+    def uses_adjusted_weight(self) -> bool:
+        return self.bmi > OBESITY_BMI_THRESHOLD
+
+    @property
+    def scaling_weight_kg(self) -> float:
+        """
+        The body weight that per-kg nutrient scaling should use.
+
+        Micronutrient requirements track metabolically active tissue. Adipose
+        tissue is not inert, but neither is it proportionally demanding, so
+        scaling strictly by the number on the scale over-prescribes at the
+        extremes: a 200 kg adult came out of this engine at 3080 mcg RAE of
+        vitamin A and 60.5 mg of iron -- both above the tolerable upper intake
+        level -- purely because the requirement model multiplied by 200.
+
+        Above BMI 30 this returns adjusted body weight, the convention used
+        throughout clinical nutrition dosing: ideal weight plus 40% of the
+        excess. Below it, measured weight is used unchanged, so nothing about
+        the normal-weight case moves.
+        """
+        if not self.uses_adjusted_weight:
+            return self.weight_kg
+        ideal = self.ideal_weight_kg
+        return ideal + ADIPOSE_ACTIVE_FRACTION * (self.weight_kg - ideal)
+
+    def weight_scaling_note(self) -> list[str]:
+        """The modifier to attach whenever the adjusted weight was used."""
+        if not self.uses_adjusted_weight:
+            return []
+        return [
+            f"scaled on adjusted body weight {self.scaling_weight_kg:.1f} kg "
+            f"rather than measured {self.weight_kg:.1f} kg (BMI {self.bmi:.1f}): "
+            f"nutrient requirements follow metabolically active tissue, not "
+            f"adipose mass"
+        ]
 
     @property
     def biological_reference_sex(self) -> str:
@@ -426,6 +494,24 @@ PHOSPHORUS_PER_CALCIUM_RATIO = 1.0
 #: form and cross-check against energy.
 WATER_ML_PER_KG = 33.0
 
+#: Fluid ceilings where restriction is standard of care, most specific first.
+#: These are conventional starting allowances, not prescriptions: the real
+#: number comes from residual urine output, dry weight and serum sodium.
+FLUID_RESTRICTIONS: tuple[tuple[tuple[str, ...], float, str], ...] = (
+    (("dialysis", "haemodialysis", "hemodialysis"), 1000.0,
+     "dialysis, where fluid between sessions accumulates"),
+    (("cirrhosis", "ascites"), 1500.0,
+     "cirrhosis with fluid retention"),
+    (("chronic kidney", "ckd", "renal failure"), 1500.0,
+     "advanced chronic kidney disease"),
+    (("heart failure", "cardiac failure", "chf"), 2000.0,
+     "heart failure"),
+)
+
+#: Sustained intake above this can outrun renal free-water clearance. Cases of
+#: fatal dilutional hyponatraemia in healthy adults cluster well above it.
+MAX_SAFE_WATER_ML = 4000.0
+
 
 # =============================================================================
 # Individual nutrient models
@@ -494,8 +580,9 @@ def _weight_scaled(
             if spec.biological_reference_sex == "female"
             else (_per_kg(key, "male") + _per_kg(key, "female")) / 2
         )
-    value = coefficient * spec.weight_kg
-    modifiers: list[str] = []
+    weight = spec.scaling_weight_kg
+    value = coefficient * weight
+    modifiers: list[str] = spec.weight_scaling_note()
     if floor is not None and value < floor:
         value = floor
         modifiers.append(f"raised to the absolute floor of {floor} {unit}")
@@ -505,8 +592,9 @@ def _weight_scaled(
         value=value,
         unit=unit,
         method=Method.WEIGHT_SCALED,
-        formula=f"{coefficient:.4g} {unit}/kg x {spec.weight_kg:.1f} kg",
+        formula=f"{coefficient:.4g} {unit}/kg x {weight:.1f} kg",
         inputs={"weight_kg": spec.weight_kg,
+                "scaling_weight_kg": round(weight, 1),
                 "coefficient_per_kg": round(coefficient, 4)},
         citation=citation,
         rationale=rationale,
@@ -621,9 +709,14 @@ def derive_vitamin_a(spec: PersonSpec) -> Derivation:
     d = _weight_scaled(
         spec, "vitamin_a_mcg", "Vitamin A", "mcg RAE",
         "[ICMR2020] Tables 3-4; [FAOWHO2004] ch.2",
-        "Retinol requirement follows body size through hepatic store turnover. "
-        "The ICMR RDAs are body-weight proportional to within 0.7%: "
-        "1000/65 = 15.4 and 840/55 = 15.3 mcg/kg.",
+        "Retinol requirement follows lean body size through hepatic store "
+        "turnover. The two ICMR RDAs happen to be proportional to the two "
+        "reference weights to within 0.7% (1000/65 = 15.4 and 840/55 = 15.3 "
+        "mcg/kg), which fixes the coefficient but is only two points -- it is "
+        "not evidence that the relationship stays linear far outside the "
+        "reference range. Extrapolation is therefore bounded twice: per-kg "
+        "scaling runs on adjusted body weight above BMI 30, and the result is "
+        "capped at the tolerable upper intake level.",
     )
     modifiers = list(d.modifiers)
     value = d.value
@@ -847,7 +940,7 @@ def derive_iron(spec: PersonSpec) -> Derivation:
     the ICMR published ratio, which carries the right-skew that menstrual
     losses give the requirement distribution.
     """
-    basal = IRON_BASAL_LOSS_MG_PER_KG * spec.weight_kg
+    basal = IRON_BASAL_LOSS_MG_PER_KG * spec.scaling_weight_kg
     menstrual_median = IRON_MENSTRUAL_MEDIAN_MG if spec.menstruating else 0.0
     menstrual_upper = IRON_MENSTRUAL_P975_MG if spec.menstruating else 0.0
 
@@ -873,7 +966,7 @@ def derive_iron(spec: PersonSpec) -> Derivation:
             f"x {ratio:.2f} (ICMR RDA:EAR ratio)"
         )
 
-    modifiers: list[str] = []
+    modifiers: list[str] = spec.weight_scaling_note()
     if diet_key == "vegan":
         modifiers.append(
             "vegan diet: absorption modelled at 6% (no haem iron, highest "
@@ -908,6 +1001,7 @@ def derive_iron(spec: PersonSpec) -> Derivation:
         formula=formula,
         inputs={
             "weight_kg": spec.weight_kg,
+            "scaling_weight_kg": round(spec.scaling_weight_kg, 1),
             "basal_loss_mg": round(basal, 3),
             "basal_loss_mg_per_kg": IRON_BASAL_LOSS_MG_PER_KG,
             "menstrual_loss_mg": round(menstrual_upper, 2),
@@ -937,12 +1031,12 @@ def derive_zinc(spec: PersonSpec) -> Derivation:
     """
     anchor = spec.by_sex(ICMR_ANCHOR["zinc_mg"]["male"],
                          ICMR_ANCHOR["zinc_mg"]["female"])
-    weight_ratio = spec.weight_kg / spec.reference_weight
+    weight_ratio = spec.scaling_weight_kg / spec.reference_weight
     diet_key = spec.diet_type if spec.diet_type in ZINC_DIET_MODIFIER else "vegetarian"
     diet_modifier = ZINC_DIET_MODIFIER[diet_key]
     value = anchor * weight_ratio * diet_modifier
 
-    modifiers: list[str] = []
+    modifiers: list[str] = spec.weight_scaling_note()
     if diet_key == "vegan":
         modifiers.append(
             "vegan diet: +25% because a phytate:zinc molar ratio above ~18 "
@@ -961,12 +1055,13 @@ def derive_zinc(spec: PersonSpec) -> Derivation:
     return Derivation(
         key="zinc_mg", label="Zinc", value=value, unit="mg",
         method=Method.FACTORIAL,
-        formula=f"ICMR {anchor} mg x (weight {spec.weight_kg:.1f}/"
+        formula=f"ICMR {anchor} mg x (weight {spec.scaling_weight_kg:.1f}/"
                 f"{spec.reference_weight:.0f} kg) x {diet_modifier:.2f} "
                 f"(phytate load)",
         inputs={
             "icmr_anchor_mg": anchor,
             "weight_kg": spec.weight_kg,
+            "scaling_weight_kg": round(spec.scaling_weight_kg, 1),
             "reference_weight_kg": spec.reference_weight,
             "weight_ratio": round(weight_ratio, 3),
             "diet_absorption_modifier": diet_modifier,
@@ -1293,23 +1388,59 @@ def derive_omega6(spec: PersonSpec) -> Derivation:
 
 
 def derive_water(spec: PersonSpec) -> Derivation:
-    value = WATER_ML_PER_KG * spec.weight_kg
-    modifiers: list[str] = []
-    if spec.has_disease("chronic kidney", "ckd", "heart failure", "cirrhosis"):
-        modifiers.append(
-            "FLUID RESTRICTION may apply in advanced kidney disease, heart "
-            "failure or cirrhosis. Follow your clinician's fluid allowance "
-            "rather than this target."
-        )
+    """
+    Fluid target, with restriction applied as a number rather than as advice.
+
+    Previously a person with heart failure or advanced kidney disease was shown
+    33 ml/kg like everyone else -- 6.6 L for a 200 kg patient -- with a
+    paragraph underneath suggesting they might need less. A target that is
+    contraindicated for the person reading it is not made safe by a caveat
+    below it, so the restriction now lowers the number.
+    """
+    weight = spec.scaling_weight_kg
+    value = WATER_ML_PER_KG * weight
+    modifiers: list[str] = spec.weight_scaling_note()
+
+    restricted = False
+    for needles, ceiling, label in FLUID_RESTRICTIONS:
+        if spec.has_disease(*needles) and value > ceiling:
+            value = ceiling
+            restricted = True
+            modifiers.append(
+                f"FLUID RESTRICTED to {ceiling:.0f} ml for {label}. This is the "
+                f"usual starting allowance, not a personal prescription -- your "
+                f"clinician sets the real number from your urine output, weight "
+                f"and sodium, and it may be lower."
+            )
+            break
+
     if spec.has_disease("kidney stone", "nephrolithiasis", "renal calculi"):
-        value = max(value, 3000.0)
-        modifiers.append("raised to >=3 L to lower urinary saturation in "
-                         "stone formers")
+        if restricted:
+            modifiers.append(
+                "high fluid intake would normally be advised for stone "
+                "prevention, but the restriction above takes precedence -- "
+                "raise this only on your clinician's instruction"
+            )
+        else:
+            value = max(value, 3000.0)
+            modifiers.append("raised to >=3 L to lower urinary saturation in "
+                             "stone formers")
+
+    if value > MAX_SAFE_WATER_ML and not restricted:
+        modifiers.append(
+            f"capped at {MAX_SAFE_WATER_ML:.0f} ml: sustained intake beyond "
+            f"this can outrun renal free-water clearance and cause dilutional "
+            f"hyponatraemia. Drink to thirst; more is not better."
+        )
+        value = MAX_SAFE_WATER_ML
+
     return Derivation(
         key="water_ml", label="Water", value=value, unit="ml",
         method=Method.WEIGHT_SCALED,
-        formula=f"{WATER_ML_PER_KG} ml/kg x {spec.weight_kg:.1f} kg",
+        formula=f"{WATER_ML_PER_KG} ml/kg x {weight:.1f} kg",
         inputs={"weight_kg": spec.weight_kg,
+                "scaling_weight_kg": round(weight, 1),
+                "fluid_restricted": restricted,
                 "ml_per_kg": WATER_ML_PER_KG},
         citation="[IOM2005]; [ICMR2020]",
         rationale="Total water needs track body mass and energy turnover; "
@@ -1488,6 +1619,8 @@ def build_targets(spec: PersonSpec) -> tuple[dict[str, float], dict[str, dict]]:
     targets: dict[str, float] = {}
     provenance: dict[str, dict] = {}
     for d in derivations:
+        # Every target passes the safety ceiling before it reaches anyone.
+        d = apply_upper_limit(spec, d)
         targets[d.key] = _round_sensibly(d.value, d.unit)
         provenance[d.key] = d.as_dict()
         provenance[d.key]["value"] = targets[d.key]
@@ -1537,5 +1670,161 @@ MICRONUTRIENT_UNITS: dict[str, str] = {
     "water_ml": "ml",
 }
 
-#: Nutrients where MORE is not better -- these are ceilings.
+#: Nutrients where MORE is not better -- the target itself is a ceiling.
 UPPER_LIMIT_NUTRIENTS = frozenset({"sodium_mg"})
+
+
+@dataclass(frozen=True)
+class UpperLimit:
+    """
+    A tolerable upper intake level: the highest habitual daily intake likely to
+    pose no risk of adverse effects. It is a safety ceiling, not a target, and
+    it is not the dose at which harm begins.
+    """
+
+    value: float
+    #: "total"        -- the UL covers all sources, so a target above it is
+    #:                   itself unsafe and must be capped.
+    #: "supplemental" -- the UL was set on the supplemental or fortificant form
+    #:                   only (folic acid, nicotinic acid, magnesium salts,
+    #:                   alpha-tocopherol). No adverse effects have been
+    #:                   attributed to these nutrients in food, so capping a
+    #:                   food-based target at them would be wrong. Reported as
+    #:                   a supplementation warning instead.
+    basis: str
+    citation: str
+    note: str = ""
+
+
+#: [IOM1997] through [IOM2011] DRI series, adults 19+. Where ICMR-NIN has not
+#: published its own upper level the IOM figure is used, which is what
+#: ICMR-NIN 2020 itself does for most micronutrients.
+TOLERABLE_UPPER_LIMITS: dict[str, UpperLimit] = {
+    "vitamin_a_mcg": UpperLimit(
+        3000.0, "total", "[IOM2001]",
+        "Set on preformed retinol (teratogenicity and hepatotoxicity). "
+        "Provitamin A carotenoids from vegetables carry no such limit, so a "
+        "carotenoid-rich vegetarian diet is not the concern here -- retinol "
+        "supplements, liver and fortified oils are.",
+    ),
+    "vitamin_d_iu": UpperLimit(4000.0, "total", "[IOM2011]"),
+    "vitamin_c_mg": UpperLimit(
+        2000.0, "total", "[IOM2000]",
+        "Osmotic diarrhoea and gastrointestinal upset, not systemic toxicity.",
+    ),
+    "vitamin_b6_mg": UpperLimit(
+        100.0, "total", "[IOM1998]",
+        "Sensory peripheral neuropathy on chronic high-dose pyridoxine.",
+    ),
+    "iron_mg": UpperLimit(
+        45.0, "total", "[IOM2001]",
+        "Gastrointestinal distress. Far lower in haemochromatosis or "
+        "transfusion-dependent thalassaemia, where iron must be restricted.",
+    ),
+    "zinc_mg": UpperLimit(
+        40.0, "total", "[IOM2001]",
+        "Chronic excess zinc induces metallothionein and causes secondary "
+        "copper deficiency.",
+    ),
+    "selenium_mcg": UpperLimit(400.0, "total", "[IOM2000]", "Selenosis."),
+    "copper_mg": UpperLimit(10.0, "total", "[IOM2001]", "Hepatotoxicity."),
+    "iodine_mcg": UpperLimit(
+        1100.0, "total", "[IOM2001]",
+        "Excess iodine causes thyroid dysfunction in both directions.",
+    ),
+    "phosphorus_mg": UpperLimit(4000.0, "total", "[IOM1997]"),
+    "choline_mg": UpperLimit(
+        3500.0, "total", "[IOM1998]", "Hypotension and fishy body odour."
+    ),
+
+    # ---- supplemental-form limits: reported, never used to cap food --------
+    "magnesium_mg": UpperLimit(
+        350.0, "supplemental", "[IOM1997]",
+        "Applies to magnesium salts in supplements and laxatives, which cause "
+        "osmotic diarrhoea. Magnesium in food has no upper level.",
+    ),
+    "vitamin_b9_mcg": UpperLimit(
+        1000.0, "supplemental", "[IOM1998]",
+        "Applies to synthetic folic acid, which can mask the haematological "
+        "signs of B12 deficiency while neurological damage continues. Food "
+        "folate has no upper level.",
+    ),
+    "vitamin_b3_mg": UpperLimit(
+        35.0, "supplemental", "[IOM1998]",
+        "Applies to nicotinic acid taken as a supplement (flushing). Niacin "
+        "from food, and niacin equivalents from tryptophan, have no upper "
+        "level.",
+    ),
+    "vitamin_e_mg": UpperLimit(
+        1000.0, "supplemental", "[IOM2000]",
+        "Applies to supplemental alpha-tocopherol (haemorrhagic effects).",
+    ),
+}
+
+
+def upper_limit_for(key: str, spec: PersonSpec) -> Optional[UpperLimit]:
+    """The upper level that applies to this person, where it depends on life stage."""
+    if key == "calcium_mg":
+        # [IOM2011]: 2500 mg for 19-50 y, 2000 mg from 51 y, where the evidence
+        # for hypercalcaemia and kidney stones at high intakes is stronger.
+        return UpperLimit(2000.0 if spec.age >= 51 else 2500.0, "total", "[IOM2011]")
+    if key == "vitamin_a_mcg" and (spec.pregnant or spec.lactating):
+        return UpperLimit(
+            3000.0, "total", "[IOM2001]",
+            "Preformed vitamin A is teratogenic. The limit is not relaxed for "
+            "the lactation increment, which should come from carotenoids.",
+        )
+    return TOLERABLE_UPPER_LIMITS.get(key)
+
+
+def apply_upper_limit(spec: PersonSpec, d: Derivation) -> Derivation:
+    """
+    Enforce the tolerable upper intake level on a derived target.
+
+    Without this the engine could prescribe an intake that is itself the
+    hazard: at 200 kg it produced 60.5 mg of iron (1.34x the upper level),
+    52.3 mg of zinc (1.31x) and 3080 mcg RAE of vitamin A (1.03x). Those
+    numbers came from multiplying a per-kg coefficient by a large number, not
+    from any observed requirement. Where requirement and ceiling conflict the
+    ceiling wins, and the conflict is stated rather than quietly resolved.
+    """
+    ul = upper_limit_for(d.key, spec)
+    if ul is None or d.key in UPPER_LIMIT_NUTRIENTS:
+        return d
+    if d.upper_limit is not None:
+        # Already guarded. Re-running would compare the capped value against
+        # the cap, find it equal, and quietly erase the record that a cap was
+        # applied at all.
+        return d
+
+    modifiers = list(d.modifiers)
+    value = d.value
+    capped = False
+
+    if ul.basis == "total" and d.value > ul.value:
+        modifiers.append(
+            f"CAPPED at the tolerable upper intake level of {ul.value:g} "
+            f"{d.unit} {ul.citation}. The requirement model asked for "
+            f"{d.value:.1f} {d.unit}; an intake above the upper level carries "
+            f"risk of its own, so the ceiling takes precedence. {ul.note}".strip()
+        )
+        value = ul.value
+        capped = True
+    elif ul.basis == "supplemental" and d.value > ul.value:
+        modifiers.append(
+            f"This target exceeds the {ul.value:g} {d.unit} upper level "
+            f"{ul.citation}, which applies to supplements and fortificants "
+            f"only and is not a limit on this nutrient in food -- so the "
+            f"target stands. Do not add a supplement on top of it. {ul.note}"
+        )
+
+    return replace(
+        d,
+        value=value,
+        modifiers=modifiers,
+        upper_limit=ul.value,
+        upper_limit_basis=ul.basis,
+        upper_limit_citation=ul.citation,
+        capped_at_upper_limit=capped,
+        uncapped_value=round(d.value, 2) if capped else None,
+    )

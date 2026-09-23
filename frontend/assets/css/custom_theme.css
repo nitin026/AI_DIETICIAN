@@ -809,6 +809,21 @@ input[type="checkbox"], input[type="radio"] {
 .micro-card:hover { border-color: var(--primary-light); box-shadow: var(--shadow-sm); }
 .micro-card.is-open { border-color: var(--primary); grid-column: 1 / -1; }
 .micro-card.is-limit { border-left: 4px solid var(--warning); }
+/* A capped target or a fluid restriction is a safety fact, so it is marked on
+   the card itself rather than only inside the collapsed detail panel. */
+.micro-card.is-alert { border-left: 4px solid var(--danger); }
+.micro-alert {
+  margin-top: 0.5rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+.micro-alert strong { display: block; margin-bottom: 0.2rem; color: var(--danger); }
+.micro-alert p { margin: 0 0 0.3rem; }
+.micro-alert p:last-child { margin-bottom: 0; }
 
 .micro-head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; }
 .micro-card .label { font-size: 0.85rem; font-weight: 600; color: var(--text-secondary); }

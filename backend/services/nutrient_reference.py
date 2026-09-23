@@ -21,6 +21,7 @@ from backend.models.request_models import HealthProfile, PreferenceProfile
 from backend.services.micronutrient_models import (
     MICRONUTRIENT_UNITS,
     REMOVED_NUTRIENTS,
+    TOLERABLE_UPPER_LIMITS,
     UPPER_LIMIT_NUTRIENTS,
     PersonSpec,
     build_targets,
@@ -30,6 +31,7 @@ from backend.services.micronutrient_models import (
 __all__ = [
     "MICRONUTRIENT_UNITS",
     "REMOVED_NUTRIENTS",
+    "TOLERABLE_UPPER_LIMITS",
     "UPPER_LIMIT_NUTRIENTS",
     "FOOD_SOURCES",
     "build_person_spec",
@@ -224,6 +226,12 @@ def score_nutrient_adequacy(
     Ceiling nutrients (sodium) score *down* as intake rises above the limit;
     every other nutrient scores up towards its target and is capped so that
     large excesses do not inflate the overall score.
+
+    An intake above a nutrient's tolerable upper intake level is reported as
+    "excess", not as "adequate". Meeting a target and exceeding a safety
+    ceiling are different facts, and scoring only against the target let the
+    second one pass unmentioned: three times the iron target used to score
+    100/100.
     """
     intake = intake or targets
     scores: dict[str, dict[str, Any]] = {}
@@ -239,7 +247,12 @@ def score_nutrient_adequacy(
             ratio = max(0.0, 1 - max(actual - target, 0) / target)
             direction = "upper_limit"
         else:
-            ratio = min(actual / target, 1.2) / 1.2
+            # Capped at the target, not at 1.2x it. Dividing by 1.2 meant a
+            # diet that hit its target exactly scored 83 and was labelled
+            # "borderline"; you had to exceed the target by 8% to read
+            # "adequate". The cap is there to stop a large excess inflating
+            # the overall average, which min() alone does.
+            ratio = min(actual / target, 1.0)
             direction = "target"
 
         if ratio >= 0.9:
@@ -258,6 +271,28 @@ def score_nutrient_adequacy(
             "direction": direction,
             "food_sources": FOOD_SOURCES.get(key, []),
         }
+
+        # Adequacy and safety are separate questions. A nutrient can be at
+        # 100% of target and still be over its upper level.
+        limit = TOLERABLE_UPPER_LIMITS.get(key)
+        if limit is not None:
+            entry["upper_limit"] = limit.value
+            entry["upper_limit_basis"] = limit.basis
+            entry["upper_limit_citation"] = limit.citation
+            if limit.basis == "total" and actual > limit.value:
+                entry["status"] = "excess"
+                entry["exceeds_upper_limit"] = True
+                # Score down from the ceiling, the way sodium already does, so
+                # an unsafe intake cannot carry a perfect adequacy score into
+                # the overall average.
+                entry["score"] = round(
+                    max(0.0, 1 - (actual - limit.value) / limit.value) * 100, 1
+                )
+                entry["warning"] = (
+                    f"{actual:.0f} {entry['unit']} is above the tolerable upper "
+                    f"intake level of {limit.value:g} {limit.citation}. "
+                    + (limit.note or "")
+                ).strip()
         if provenance and key in provenance:
             p = provenance[key]
             entry["label"] = p.get("label", key)

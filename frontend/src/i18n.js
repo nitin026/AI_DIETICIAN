@@ -94,6 +94,8 @@ const STRINGS = {
     'common.hideDetails': 'Hide calculation',
     'common.perDay': 'per day',
     'common.upperLimit': 'upper limit',
+    'common.safetyNote': 'Safety note',
+    'common.cappedAtUL': 'Capped at the tolerable upper intake level',
 
     'profile.title': 'Health Profile',
     'profile.description':
@@ -385,6 +387,8 @@ const STRINGS = {
     'common.hideDetails': 'गणना छिपाएँ',
     'common.perDay': 'रोज़',
     'common.upperLimit': 'अधिकतम सीमा',
+    'common.safetyNote': 'सुरक्षा सूचना',
+    'common.cappedAtUL': 'सुरक्षित ऊपरी सीमा पर सीमित',
 
     'profile.title': 'स्वास्थ्य प्रोफ़ाइल',
     'profile.description':

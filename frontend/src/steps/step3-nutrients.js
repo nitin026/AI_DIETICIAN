@@ -273,9 +273,14 @@ export function renderNutrients(root) {
         const d = derivations[key] || {};
         const badge = METHOD_BADGE[d.method] || METHOD_BADGE.population_fixed;
         const isLimit = key === 'sodium_mg';
+        // The engine shouts its safety-critical modifiers -- CAPPED AT...,
+        // FLUID RESTRICTED..., IRON OVERLOAD RISK... -- and those belong on
+        // the face of the card, not folded away behind "show details" with
+        // the ordinary adjustments.
+        const alerts = (d.modifiers || []).filter((m) => /^[A-Z][A-Z ]{4,}/.test(m));
 
         const card = document.createElement('div');
-        card.className = `micro-card${isLimit ? ' is-limit' : ''}`;
+        card.className = `micro-card${isLimit ? ' is-limit' : ''}${alerts.length ? ' is-alert' : ''}`;
         card.innerHTML = `
           <div class="micro-head">
             <span class="label">${escapeHtml(d.label || LABELS[key] || key)}</span>
@@ -285,10 +290,25 @@ export function renderNutrients(root) {
           </div>
           <div class="value">${escapeHtml(fmt(value, d.unit || ''))}</div>
           <div class="hint">${isLimit ? escapeHtml(t('common.upperLimit')) : escapeHtml(t(`method.${d.method}`, ''))}</div>
+          ${alerts.length ? `
+            <div class="micro-alert">
+              <strong>${escapeHtml(t('common.safetyNote'))}</strong>
+              ${alerts.map((m) => `<p>${escapeHtml(m)}</p>`).join('')}
+            </div>` : ''}
           ${d.formula ? `<button type="button" class="micro-why">${escapeHtml(t('common.showDetails'))}</button>` : ''}
           <div class="micro-detail" hidden>
             ${d.formula ? `<div class="detail-row"><span>${escapeHtml(t('nutrients.formula'))}</span><code>${escapeHtml(d.formula)}</code></div>` : ''}
             ${d.rationale ? `<p class="detail-rationale">${escapeHtml(d.rationale)}</p>` : ''}
+            ${(d.upper_limit && d.upper_limit_basis === 'total') ? `
+              <div class="detail-row">
+                <span>${escapeHtml(t('common.upperLimit'))}</span>
+                <code>${escapeHtml(fmt(d.upper_limit, d.unit || ''))} ${escapeHtml(d.upper_limit_citation || '')}</code>
+              </div>` : ''}
+            ${d.capped_at_upper_limit ? `
+              <div class="detail-row">
+                <span>${escapeHtml(t('common.cappedAtUL'))}</span>
+                <code>${escapeHtml(fmt(d.uncapped_value, d.unit || ''))} &rarr; ${escapeHtml(fmt(d.value, d.unit || ''))}</code>
+              </div>` : ''}
             ${(d.modifiers && d.modifiers.length) ? `
               <div class="detail-mods">
                 <strong>${escapeHtml(t('nutrients.appliedAdjustments'))}</strong>
