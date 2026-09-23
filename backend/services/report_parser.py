@@ -21,22 +21,83 @@ class BiomarkerData(BaseModel):
     hemoglobin: float | None = Field(default=None, description="Hemoglobin, g/dL")
     tsh: float | None = Field(default=None, description="TSH, mIU/L")
     cholesterol: float | None = Field(default=None, description="Total cholesterol, mg/dL")
+    ldl: float | None = Field(default=None, description="LDL cholesterol, mg/dL")
+    hdl: float | None = Field(default=None, description="HDL cholesterol, mg/dL")
+    non_hdl: float | None = Field(default=None, description="Non-HDL cholesterol, mg/dL")
     triglycerides: float | None = Field(default=None, description="Triglycerides, mg/dL")
     creatinine: float | None = Field(default=None, description="Serum creatinine, mg/dL")
+    egfr: float | None = Field(default=None, description="Estimated GFR, mL/min/1.73m2")
+    potassium: float | None = Field(default=None, description="Serum potassium, mmol/L")
+    alt: float | None = Field(default=None, description="ALT / SGPT, U/L")
+    ast: float | None = Field(default=None, description="AST / SGOT, U/L")
     vitamin_d: float | None = Field(default=None, description="25-OH vitamin D, ng/mL")
     vitamin_b12: float | None = Field(default=None, description="Vitamin B12, pg/mL")
 
 
+#: Physiologically plausible ranges, used to reject a misparse rather than pass a
+#: nonsense number downstream. A value outside its range is dropped and reported
+#: in `extraction_warnings` — "we could not read this" beats a confident wrong
+#: figure on a clinical screen.
+PLAUSIBLE_RANGES: dict[str, tuple[float, float]] = {
+    "fbs": (20.0, 800.0),
+    "hba1c": (3.0, 20.0),
+    "hemoglobin": (2.0, 25.0),
+    "tsh": (0.01, 150.0),
+    "cholesterol": (50.0, 800.0),
+    "ldl": (10.0, 600.0),
+    "hdl": (5.0, 150.0),
+    "non_hdl": (10.0, 700.0),
+    "triglycerides": (10.0, 5000.0),
+    "creatinine": (0.1, 20.0),
+    "egfr": (1.0, 200.0),
+    "potassium": (1.0, 10.0),
+    "alt": (1.0, 2000.0),
+    "ast": (1.0, 2000.0),
+    "vitamin_d": (1.0, 200.0),
+    "vitamin_b12": (20.0, 5000.0),
+}
+
+
+#: Trailing value matcher shared by every pattern.
+_VALUE = r"[^\d]{0,30}(\d+(?:\.\d+)?)"
+
+# LIPID PANEL PARSING
+# -------------------
+# The old total-cholesterol pattern was `(?:total cholesterol|cholesterol)`. The
+# bare alternative matches "HDL Cholesterol" and "LDL Cholesterol", and Indian
+# lab reports conventionally print those *before* the total — so the first match
+# won and HDL was stored as total cholesterol. A patient with TC 232 / LDL 155
+# was reported as "cholesterol 38, normal".
+#
+# The bare form is now guarded by negative lookbehinds for every qualifier that
+# can precede it. Each lookbehind is fixed-width, which Python requires.
+_NOT_A_FRACTION = r"(?<!hdl )(?<!ldl )(?<!vldl )(?<!non-hdl )(?<!non hdl )"
+
 BIOMARKER_PATTERNS: dict[str, list[str]] = {
-    "fbs": [r"\b(?:fbs|fasting blood sugar|fasting glucose)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "hba1c": [r"\b(?:hba1c|hb a1c|glycated hemoglobin)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "hemoglobin": [r"\b(?:hemoglobin|haemoglobin|hb)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "tsh": [r"\b(?:tsh|thyroid stimulating hormone)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "cholesterol": [r"\b(?:total cholesterol|cholesterol)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "triglycerides": [r"\b(?:triglycerides|tg)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "creatinine": [r"\b(?:creatinine|serum creatinine)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "vitamin_d": [r"\b(?:vitamin d|25[ -]?oh vitamin d)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
-    "vitamin_b12": [r"\b(?:vitamin b12|b12|cobalamin)\b[^\d]{0,30}(\d+(?:\.\d+)?)"],
+    "fbs": [r"\b(?:fbs|fasting blood sugar|fasting glucose|fasting plasma glucose)\b" + _VALUE],
+    "hba1c": [r"\b(?:hba1c|hb a1c|glycated haemoglobin|glycated hemoglobin)\b" + _VALUE],
+    # `hb` must not swallow the HbA1c line, and must not fire on "hb a1c".
+    "hemoglobin": [
+        r"\b(?:haemoglobin|hemoglobin)\b(?! a1c)" + _VALUE,
+        r"\bhb\b(?! a1c)" + _VALUE,
+    ],
+    "tsh": [r"\b(?:tsh|thyroid stimulating hormone)\b" + _VALUE],
+    "cholesterol": [
+        r"\b(?:total cholesterol|cholesterol total|serum cholesterol)\b" + _VALUE,
+        _NOT_A_FRACTION + r"\bcholesterol\b" + _VALUE,
+    ],
+    # `non-hdl` also contains a word-boundaried "hdl", so HDL needs its own guard.
+    "ldl": [r"\bldl(?: cholesterol| chol|-c)?\b" + _VALUE],
+    "hdl": [r"(?<!non-)(?<!non )\bhdl(?: cholesterol| chol|-c)?\b" + _VALUE],
+    "non_hdl": [r"\bnon[- ]hdl(?: cholesterol| chol|-c)?\b" + _VALUE],
+    "triglycerides": [r"\b(?:triglycerides|triglyceride|tgl|tg)\b" + _VALUE],
+    "creatinine": [r"\b(?:serum creatinine|creatinine)\b" + _VALUE],
+    "egfr": [r"\b(?:egfr|e-gfr|estimated gfr|gfr)\b" + _VALUE],
+    "potassium": [r"\b(?:potassium|serum potassium|k\+)\b" + _VALUE],
+    "alt": [r"\b(?:alt|sgpt|alanine aminotransferase)\b" + _VALUE],
+    "ast": [r"\b(?:ast|sgot|aspartate aminotransferase)\b" + _VALUE],
+    "vitamin_d": [r"\b(?:vitamin d|25[ -]?oh vitamin d|25[ -]?hydroxy vitamin d)\b" + _VALUE],
+    "vitamin_b12": [r"\b(?:vitamin b12|b12|cobalamin)\b" + _VALUE],
 }
 
 
@@ -56,10 +117,26 @@ def infer_conditions(biomarkers: BiomarkerData) -> list[str]:
         conditions.append("Hypothyroidism")
     if values.get("cholesterol") is not None and values["cholesterol"] >= 200:
         conditions.append("High Cholesterol")
+    # LDL-C is the primary treatment target, so it is judged on its own and not
+    # inferred from the total.
+    if values.get("ldl") is not None and values["ldl"] >= 130:
+        conditions.append("High LDL Cholesterol")
+    if values.get("hdl") is not None and values["hdl"] < 40:
+        conditions.append("Low HDL Cholesterol")
+    if values.get("non_hdl") is not None and values["non_hdl"] >= 160:
+        conditions.append("High Non-HDL Cholesterol")
     if values.get("triglycerides") is not None and values["triglycerides"] >= 150:
         conditions.append("High Triglycerides")
     if values.get("creatinine") is not None and values["creatinine"] > 1.3:
         conditions.append("Possible Kidney Function Concern")
+    if values.get("egfr") is not None and values["egfr"] < 60:
+        conditions.append("Reduced Kidney Function (eGFR < 60)")
+    if values.get("potassium") is not None and values["potassium"] > 5.5:
+        conditions.append("Hyperkalaemia")
+    if values.get("potassium") is not None and values["potassium"] < 3.5:
+        conditions.append("Hypokalaemia")
+    if (values.get("alt") or 0) > 55 or (values.get("ast") or 0) > 48:
+        conditions.append("Raised Liver Enzymes")
     if values.get("vitamin_d") is not None and values["vitamin_d"] < 20:
         conditions.append("Vitamin D Deficiency")
     if values.get("vitamin_b12") is not None and values["vitamin_b12"] < 200:
@@ -81,10 +158,26 @@ def biomarker_status(name: str, value: float | None) -> str:
         return "high" if value > 4.5 else "normal"
     if name == "cholesterol":
         return "high" if value >= 200 else "normal"
+    if name == "ldl":
+        return "high" if value >= 130 else "normal"
+    if name == "hdl":
+        return "low" if value < 40 else "normal"
+    if name == "non_hdl":
+        return "high" if value >= 160 else "normal"
     if name == "triglycerides":
         return "high" if value >= 150 else "normal"
     if name == "creatinine":
         return "high" if value > 1.3 else "normal"
+    if name == "egfr":
+        return "low" if value < 60 else "normal"
+    if name == "potassium":
+        if value > 5.5:
+            return "high"
+        return "low" if value < 3.5 else "normal"
+    if name == "alt":
+        return "high" if value > 55 else "normal"
+    if name == "ast":
+        return "high" if value > 48 else "normal"
     if name == "vitamin_d":
         return "low" if value < 20 else "normal"
     if name == "vitamin_b12":
@@ -96,15 +189,37 @@ async def extract_biomarkers_from_file(
     content: bytes,
     filename: str,
     content_type: str | None = None,
+    warnings: list[str] | None = None,
 ) -> BiomarkerData:
-    """Extract biomarkers using Gemini 2.5 Flash when available, then regex fallback."""
+    """
+    Extract biomarkers using Gemini 2.5 Flash when available, then regex fallback.
+
+    `warnings` collects anything that was read but rejected, so the caller can
+    tell the user which values could not be trusted instead of silently omitting
+    them.
+    """
     content_type = content_type or _guess_mime_type(filename)
     try:
-        return await _extract_with_gemini(content, filename, content_type)
+        extracted = await _extract_with_gemini(content, filename, content_type)
     except Exception as exc:
         logger.warning("Gemini report extraction failed ({}); using local fallback.", exc)
         text = _extract_text_locally(content, filename)
-        return _extract_with_regex(text)
+        return _extract_with_regex(text, warnings=warnings)
+
+    # The model is not exempt from the plausibility screen.
+    cleaned = extracted.model_dump()
+    for field, value in list(cleaned.items()):
+        if implausible(field, value):
+            low, high = PLAUSIBLE_RANGES[field]
+            message = (
+                f"{field}: ignored the extracted value {value:g}, outside the plausible "
+                f"range {low:g}-{high:g}. Check the original report."
+            )
+            logger.warning(message)
+            if warnings is not None:
+                warnings.append(message)
+            cleaned[field] = None
+    return BiomarkerData(**cleaned)
 
 
 async def _extract_with_gemini(content: bytes, filename: str, content_type: str) -> BiomarkerData:
@@ -184,15 +299,51 @@ def _extract_text_locally(content: bytes, filename: str) -> str:
         return ""
 
 
-def _extract_with_regex(text: str) -> BiomarkerData:
+def implausible(field: str, value: float | None) -> bool:
+    """True when a parsed value falls outside its physiologically possible range."""
+    if value is None:
+        return False
+    low, high = PLAUSIBLE_RANGES.get(field, (float("-inf"), float("inf")))
+    return not (low <= value <= high)
+
+
+def _extract_with_regex(text: str, warnings: list[str] | None = None) -> BiomarkerData:
     normalized = re.sub(r"\s+", " ", text.lower())
     values: dict[str, float] = {}
     for field, patterns in BIOMARKER_PATTERNS.items():
         for pattern in patterns:
             match = re.search(pattern, normalized, flags=re.IGNORECASE)
-            if match:
-                values[field] = float(match.group(1))
+            if not match:
+                continue
+            value = float(match.group(1))
+            if implausible(field, value):
+                # Almost always a misparse — a unit column, a reference range, or
+                # a neighbouring row. Drop it rather than report it as clinical.
+                low, high = PLAUSIBLE_RANGES[field]
+                message = (
+                    f"{field}: ignored the value {value:g} because it falls outside the "
+                    f"plausible range {low:g}-{high:g}. Check the original report."
+                )
+                logger.warning(message)
+                if warnings is not None:
+                    warnings.append(message)
                 break
+            values[field] = value
+            break
+
+    # A lipid panel that reports HDL as the total is the classic misparse this
+    # module had. Total cholesterol can never be below its own HDL fraction.
+    hdl, total = values.get("hdl"), values.get("cholesterol")
+    if hdl is not None and total is not None and total < hdl:
+        message = (
+            f"cholesterol: dropped the value {total:g} because it is below the HDL "
+            f"fraction ({hdl:g}), which is impossible. Confirm the total with the report."
+        )
+        logger.warning(message)
+        if warnings is not None:
+            warnings.append(message)
+        values.pop("cholesterol")
+
     return BiomarkerData(**values)
 
 
