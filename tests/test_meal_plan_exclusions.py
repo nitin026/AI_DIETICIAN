@@ -203,3 +203,89 @@ def test_generate_serves_no_allergen_when_the_llm_is_down(monkeypatch):
             assert agent.first_violation(meal.name, meal.ingredients, terms) is None, (
                 f"{day.day} {key}: served '{meal.name}'"
             )
+
+
+# ── Item 9: degraded output must be distinguishable ──────────────────────────
+
+def _no_llm(monkeypatch):
+    from backend.services import llm_service
+
+    async def _boom(*args, **kwargs):
+        raise RuntimeError("provider unavailable")
+
+    async def _no_video(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(llm_service, "generate_json", _boom)
+    monkeypatch.setattr(llm_service, "generate", _boom)
+    monkeypatch.setattr("backend.agents.meal_planner.get_recipe_url", _no_video)
+    monkeypatch.setattr("backend.agents.meal_planner.retrieve", lambda *a, **k: [])
+
+
+def test_a_templated_week_says_so(monkeypatch):
+    """
+    Before the fix the response had no field distinguishing a fully templated
+    week from a personalised one, so a total failure looked like a success.
+    """
+    _no_llm(monkeypatch)
+    agent = MealPlannerAgent()
+    response = asyncio.run(
+        agent.generate(
+            health_profile=_health(), preference_profile=_prefs(), daily_targets=TARGETS
+        )
+    )
+
+    assert response.degraded is True
+    assert len(response.degraded_days) == 7
+    assert response.degraded_reason
+    assert "7 of 7" in response.degraded_reason
+    assert all(day.source == "template" for day in response.week)
+
+
+def test_rate_limits_are_reported_as_such(monkeypatch):
+    """The user-facing reason should name the actual cause, not a generic error."""
+    import httpx
+
+    from backend.services import llm_service
+
+    def _429(*args, **kwargs):
+        request = httpx.Request("POST", "https://api.groq.com/x")
+        raise httpx.HTTPStatusError(
+            "rate limited", request=request, response=httpx.Response(429, request=request)
+        )
+
+    async def _boom(*args, **kwargs):
+        _429()
+
+    async def _no_video(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(llm_service, "generate_json", _boom)
+    monkeypatch.setattr("backend.agents.meal_planner.get_recipe_url", _no_video)
+    monkeypatch.setattr("backend.agents.meal_planner.retrieve", lambda *a, **k: [])
+
+    agent = MealPlannerAgent()
+    response = asyncio.run(
+        agent.generate(
+            health_profile=_health(), preference_profile=_prefs(), daily_targets=TARGETS
+        )
+    )
+    assert "rate limit" in (response.degraded_reason or "")
+
+
+def test_unavailable_slots_do_not_inflate_the_day_total(monkeypatch):
+    """An emptied slot must not still be credited to the day's macros."""
+    _no_llm(monkeypatch)
+    agent = MealPlannerAgent()
+    # Exclusions broad enough to empty at least one slot.
+    prefs = _prefs(allergies=["cucumber", "carrot", "corn", "soup", "buttermilk",
+                              "sprouts", "chana", "makhana", "guava", "fruit", "curd", "lemon"])
+    response = asyncio.run(
+        agent.generate(health_profile=_health(), preference_profile=prefs, daily_targets=TARGETS)
+    )
+
+    for day in response.week:
+        summed = sum(getattr(day, key).calories for key in MEAL_KEYS)
+        assert abs(day.daily_totals.calories - summed) < 0.5, (
+            f"{day.day}: totals {day.daily_totals.calories} != sum of meals {summed}"
+        )

@@ -130,6 +130,9 @@ class Meal(BaseModel):
 
 class DayPlan(BaseModel):
     day: str                # "Monday", "Tuesday", …
+    #: "llm" when this day was personalised, "template" when the provider was
+    #: unavailable and a standard week was substituted.
+    source: str = "llm"
     breakfast: Meal
     mid_morning_snack: Meal
     lunch: Meal
@@ -144,6 +147,11 @@ class MealPlanResponse(BaseModel):
         default_factory=dict,
         description="ingredient → estimated quantity (e.g. 'brown rice' → '1 kg')"
     )
+    #: True when any day fell back to the standard template. The frontend shows
+    #: this as a banner: a templated week must not look like a personalised one.
+    degraded: bool = False
+    degraded_days: List[str] = Field(default_factory=list)
+    degraded_reason: Optional[str] = None
     disclaimer: str = (
         "This AI dietitian is an informational assistant and is not a substitute "
         "for professional medical advice, diagnosis, or treatment."

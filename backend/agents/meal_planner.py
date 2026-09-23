@@ -89,6 +89,7 @@ class MealPlannerAgent:
         used_ingredients: list[str] = []
         generated_days: list[dict] = []
         fallback_week: list[dict] | None = None
+        degraded_reasons: list[str] = []
         completed = 0
 
         async def build_day(
@@ -110,6 +111,7 @@ class MealPlannerAgent:
                         used_meals=seen_meals,
                         used_ingredients=seen_ingredients,
                     )
+                    day_plan["source"] = "llm"
                 except Exception as exc:
                     # BioMistral is the local provider: a failure there is a real
                     # error worth surfacing, not a rate limit to paper over.
@@ -121,6 +123,11 @@ class MealPlannerAgent:
                     if fallback_week is None:
                         fallback_week = self._fallback_week(daily_targets, preference_profile)
                     day_plan = next(d for d in fallback_week if d["day"] == day_name)
+                    day_plan["source"] = "template"
+                    # Recorded so the response can say *why* personalisation did
+                    # not run. A template week that looks identical to a
+                    # personalised one is the thing that made this invisible.
+                    degraded_reasons.append(self._degradation_reason(exc))
 
             completed += 1
             if progress is not None:
@@ -205,7 +212,41 @@ class MealPlannerAgent:
                     groceries.setdefault(ingredient.lower(), item["quantity"])
             week.append(day_plan)
 
-        return MealPlanResponse(week=week, weekly_grocery_list=groceries)
+        template_days = [day["day"] for day in week if day.get("source") == "template"]
+        return MealPlanResponse(
+            week=week,
+            weekly_grocery_list=groceries,
+            # Without this a fully templated week is indistinguishable from a
+            # personalised one. Users of a health tool are entitled to know when
+            # the personalisation did not run.
+            degraded=bool(template_days),
+            degraded_days=template_days,
+            degraded_reason=(
+                f"{len(template_days)} of {len(week)} days came from a standard template "
+                f"because the AI planner was unavailable ({'; '.join(dict.fromkeys(degraded_reasons))})."
+                if template_days else None
+            ),
+        )
+
+    @staticmethod
+    def _degradation_reason(exc: BaseException) -> str:
+        """A short, user-facing reason a day fell back to the template."""
+        import httpx
+
+        if isinstance(exc, httpx.HTTPStatusError):
+            status = exc.response.status_code
+            if status == 429:
+                return "the AI provider's rate limit was reached"
+            if status == 404:
+                return "the configured AI model is unavailable"
+            if status in (401, 403):
+                return "the AI provider rejected our credentials"
+            return f"the AI provider returned HTTP {status}"
+        if isinstance(exc, httpx.TimeoutException):
+            return "the AI provider timed out"
+        if isinstance(exc, httpx.NetworkError):
+            return "the AI provider could not be reached"
+        return "the AI planner returned an unusable response"
 
     def _enforce_exclusions(self, days: list[dict], preferences: PreferenceProfile) -> None:
         """

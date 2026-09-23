@@ -110,7 +110,18 @@ export function renderMealPlan(root) {
     const names = DAY_NAMES[lang] || DAY_NAMES.en;
     const targetKcal = Number(state.nutrientResponse?.daily_targets?.calories) || 0;
 
+    // A week that fell back to the standard template used to be indistinguishable
+    // from a personalised one. Say so plainly, and mark the affected tabs.
+    const degradedBanner = resp.degraded
+      ? `<div class="alert alert-warning" role="status" style="margin-bottom:1rem;">
+           <strong>⚠️ Partly standard plan.</strong>
+           ${escapeHtml(resp.degraded_reason || 'Some days could not be personalised.')}
+           These days are not tailored to your profile — regenerate later for a personalised week.
+         </div>`
+      : '';
+
     body.innerHTML = `
+      ${degradedBanner}
       <div class="section-card">
         ${sectionHeader('📅', t('meal.title'),
           `<button class="btn btn-secondary btn-sm" id="regenBtn">🔄 ${escapeHtml(t('common.regenerate'))}</button>`)}
@@ -119,7 +130,7 @@ export function renderMealPlan(root) {
             <button role="tab" class="day-tab${i === 0 ? ' active' : ''}"
                     aria-selected="${i === 0}" data-day="${i}">
               <span class="day-tab-num">${i + 1}</span>
-              <span class="day-tab-name">${escapeHtml(d.day || names[i % 7])}</span>
+              <span class="day-tab-name">${escapeHtml(d.day || names[i % 7])}${d.source === 'template' ? ' *' : ''}</span>
             </button>`).join('')}
         </div>
       </div>
@@ -202,6 +213,25 @@ export function renderMealPlan(root) {
 
   function mealCard(slot, meal, day) {
     if (!meal) return '';
+
+    // A slot the backend could not fill without breaking one of the user's
+    // allergy or dislike exclusions. Render it as an empty slot with the
+    // reason — never as food, and never with a swap or feedback control.
+    if (meal.unavailable) {
+      return `
+        <div class="section-card meal-card meal-card-unavailable">
+          <div class="expandable-header" style="cursor:default;">
+            <div>
+              <div class="meal-slot-label">${escapeHtml(t(slot.labelKey))}</div>
+              <div class="meal-name">${escapeHtml(meal.name || 'No safe option available')}</div>
+            </div>
+            <span class="badge badge-warning">Not planned</span>
+          </div>
+          <div class="alert alert-warning" style="margin:0.75rem 0 0;">
+            ${escapeHtml(meal.unavailable_reason || 'No dish for this slot fits your listed allergies and dislikes.')}
+          </div>
+        </div>`;
+    }
     const name = meal.name || meal.dish || '—';
     const ingredients = meal.ingredients || [];
     const steps = meal.recipe_steps || meal.steps || [];
