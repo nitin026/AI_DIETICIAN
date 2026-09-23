@@ -93,6 +93,26 @@ ROLE_MAX_GRAMS: dict[str, float] = {
 }
 
 
+#: Roles added by the spoon rather than by the bowl. Cooking fat and sugar go
+#: into a dish at roughly the same absolute quantity whatever else is in the
+#: pan, so giving them a *share* of the mixture makes them balloon in a short
+#: ingredient list. A two-ingredient roasted-makhana snack came out at 14 g of
+#: oil against 20 g of makhana, because oil was competing for mass with one
+#: other ingredient instead of with a whole recipe.
+FIXED_SERVING_GRAMS: dict[str, float] = {"fat": 8.0, "sweetener": 8.0}
+
+#: A fixed serving must still not dominate a small dish, so its energy is held
+#: to this share of the allocation and shrunk if it would exceed it.
+FIXED_ROLE_MAX_ENERGY_SHARE = 0.35
+
+#: Most a whole dish can plausibly weigh, dry/raw, for its energy allocation:
+#: `MEAL_BASE_GRAMS + MEAL_GRAMS_PER_KCAL x target`. The per-ingredient caps
+#: above are not enough on their own — 250 g of cucumber plus 250 g of carrot
+#: is within both of them and is still not a snack.
+MEAL_BASE_GRAMS = 150.0
+MEAL_GRAMS_PER_KCAL = 0.9
+
+
 @dataclass(frozen=True)
 class FoodComposition:
     """Per 100 g of the food as purchased (dry for staples, raw for produce)."""
@@ -304,8 +324,30 @@ def estimate_meal_nutrition(
             confidence="unavailable", unresolved=unresolved,
         )
 
-    # One "unit" of the mixture: each ingredient at its typical relative weight.
-    unit_kcal = sum(food.weight * food.kcal / 100 for _, food in resolved)
+    # Fat and sugar are measured out by the spoon, so they get a fixed serving
+    # and only the rest of the dish is scaled to fill the remaining energy.
+    portions: dict[str, float] = {}
+    fixed = [(label, food) for label, food in resolved if food.role in FIXED_SERVING_GRAMS]
+    scaled = [(label, food) for label, food in resolved if food.role not in FIXED_SERVING_GRAMS]
+
+    fixed_kcal = 0.0
+    if fixed and scaled:
+        for label, food in fixed:
+            portions[label] = FIXED_SERVING_GRAMS[food.role]
+        fixed_kcal = sum(food.kcal * portions[label] / 100 for label, food in fixed)
+        ceiling_kcal = FIXED_ROLE_MAX_ENERGY_SHARE * target_kcal
+        if fixed_kcal > ceiling_kcal:
+            shrink = ceiling_kcal / fixed_kcal
+            for label, _ in fixed:
+                portions[label] *= shrink
+            fixed_kcal = ceiling_kcal
+    else:
+        # A dish that is *only* fat and sugar has nothing to hang a fixed
+        # serving on, so fall back to scaling everything proportionally.
+        scaled = resolved
+
+    # One "unit" of the remaining mixture: each ingredient at its relative weight.
+    unit_kcal = sum(food.weight * food.kcal / 100 for _, food in scaled)
     if unit_kcal <= 0:
         # Water and zero-energy aromatics only — there is no portion that
         # reaches the target, so do not pretend otherwise.
@@ -314,14 +356,13 @@ def estimate_meal_nutrition(
             confidence="unavailable", unresolved=unresolved,
         )
 
-    scale = target_kcal / unit_kcal
+    scale = max(target_kcal - fixed_kcal, 0.0) / unit_kcal
 
     # Scale toward the target, but never past a realistic serving. Anything a
     # cap holds back is redistributed across the ingredients that still have
     # headroom, so a dish reaches its allocation where the food allows it and
     # falls honestly short where it does not.
-    portions: dict[str, float] = {}
-    for label, food in resolved:
+    for label, food in scaled:
         portions[label] = min(food.weight * scale, food.max_grams)
 
     for _ in range(4):
@@ -329,7 +370,7 @@ def estimate_meal_nutrition(
             food.kcal * portions[label] / 100 for label, food in resolved
         )
         headroom = [
-            (label, food) for label, food in resolved
+            (label, food) for label, food in scaled
             if portions[label] < food.max_grams - 0.01 and food.kcal > 0
         ]
         if shortfall <= 1.0 or not headroom:
@@ -340,6 +381,17 @@ def estimate_meal_nutrition(
         boost = shortfall / unit
         for label, food in headroom:
             portions[label] = min(portions[label] + food.weight * boost, food.max_grams)
+
+    # Every ingredient can sit under its own cap and the plate still be absurd.
+    # Shrink the bulk of the dish to something servable; the energy shortfall
+    # that follows is reported rather than portioned away.
+    mass_ceiling = MEAL_BASE_GRAMS + MEAL_GRAMS_PER_KCAL * target_kcal
+    total_mass = sum(portions.values())
+    scalable_mass = sum(portions[label] for label, _ in scaled)
+    if total_mass > mass_ceiling and scalable_mass > total_mass - mass_ceiling:
+        keep = (scalable_mass - (total_mass - mass_ceiling)) / scalable_mass
+        for label, _ in scaled:
+            portions[label] *= keep
 
     totals = {"protein_g": 0.0, "carbs_g": 0.0, "fat_g": 0.0, "fiber_g": 0.0, "kcal": 0.0}
     for label, food in resolved:
