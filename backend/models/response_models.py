@@ -109,11 +109,20 @@ class Meal(BaseModel):
     name: str
     ingredients: List[str]
     quantity_g: Optional[float] = None
-    calories: float
-    protein_g: float
-    carbs_g: float
-    fat_g: float
-    fiber_g: float
+    # Optional because a meal whose ingredients cannot be resolved against the
+    # composition table reports no macros at all. "Not calculated" is honest;
+    # a number nobody computed is not.
+    calories: Optional[float] = None
+    protein_g: Optional[float] = None
+    carbs_g: Optional[float] = None
+    fat_g: Optional[float] = None
+    fiber_g: Optional[float] = None
+    #: Dry/raw grams per ingredient that produce the macros above.
+    portions_g: Dict[str, float] = Field(default_factory=dict)
+    #: "computed" (every ingredient resolved), "estimated" (most did) or
+    #: "unavailable" (too few did — macros are null).
+    nutrition_confidence: str = "computed"
+    unresolved_ingredients: List[str] = Field(default_factory=list)
     preparation_time_minutes: int = Field(..., ge=0)
     difficulty: str
     estimated_cost_inr: float = Field(..., ge=0)
@@ -147,6 +156,11 @@ class MealPlanResponse(BaseModel):
         default_factory=dict,
         description="ingredient → estimated quantity (e.g. 'brown rice' → '1 kg')"
     )
+    #: How the week's food compares with the prescription, per nutrient. Macros
+    #: are computed from the food now, so they can and do differ from the
+    #: targets; reporting the gap is more useful than forcing the numbers to
+    #: agree, which is what the old target-derived macros did implicitly.
+    macro_gap_vs_target: Dict[str, Dict[str, float]] = Field(default_factory=dict)
     #: True when any day fell back to the standard template. The frontend shows
     #: this as a banner: a templated week must not look like a personalised one.
     degraded: bool = False

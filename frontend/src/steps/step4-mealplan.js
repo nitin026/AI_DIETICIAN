@@ -80,7 +80,10 @@ export function renderMealPlan(root) {
         user_id: state.userId,
         health_profile: state.healthProfile,
         preference_profile: state.preferenceProfile,
-        nutrient_targets: state.nutrientResponse?.daily_targets || {},
+        // Must be `daily_targets`: the API ignores any other key and silently
+        // recomputes the whole nutrient analysis, costing an extra LLM call and
+        // a RAG pass on every meal plan.
+        daily_targets: state.nutrientResponse?.daily_targets || null,
       }, { userId: state.userId });
 
       clearInterval(tick);
@@ -253,12 +256,26 @@ export function renderMealPlan(root) {
           </div>
         </div>
 
-        <div class="macro-strip">
-          ${macroPill(meal.calories, 'kcal')}
-          ${macroPill(meal.protein_g, 'g', t('nutrients.protein'))}
-          ${macroPill(meal.carbs_g, 'g', t('nutrients.carbs'))}
-          ${macroPill(meal.fat_g, 'g', t('nutrients.fat'))}
-        </div>
+        ${meal.nutrition_confidence === 'unavailable' ? `
+          <div class="alert alert-warning" style="margin:0.5rem 0;font-size:0.8rem;">
+            Nutrition not calculated — we could not match these ingredients to the
+            food composition table. Treat the portions as a guide only.
+          </div>
+        ` : `
+          <div class="macro-strip">
+            ${macroPill(meal.calories, 'kcal')}
+            ${macroPill(meal.protein_g, 'g', t('nutrients.protein'))}
+            ${macroPill(meal.carbs_g, 'g', t('nutrients.carbs'))}
+            ${macroPill(meal.fat_g, 'g', t('nutrients.fat'))}
+          </div>
+          ${meal.nutrition_confidence === 'estimated' ? `
+            <div class="meal-note" style="font-size:0.72rem;opacity:0.75;margin-top:2px;">
+              Estimated — ${escapeHtml((meal.unresolved_ingredients || []).join(', '))}
+              ${(meal.unresolved_ingredients || []).length === 1 ? 'is' : 'are'} not in the
+              composition table, so ${(meal.unresolved_ingredients || []).length === 1 ? 'its' : 'their'}
+              contribution is not counted.
+            </div>` : ''}
+        `}
 
         ${(slot.key === 'lunch' || slot.key === 'dinner') ? `
           <div style="margin:8px 0;padding:5px 10px;background:rgba(16,185,129,0.08);border-radius:6px;border:1px solid rgba(16,185,129,0.2);font-size:0.775rem;color:#059669;display:flex;align-items:center;gap:6px;">
@@ -270,8 +287,12 @@ export function renderMealPlan(root) {
         ${ingredients.length ? `
           <div class="meal-section">
             <strong class="meal-section-label">${escapeHtml(t('meal.ingredients'))}</strong>
-            <div class="chip-row">${ingredients.map((i) =>
-              `<span class="chip chip-soft">${escapeHtml(i)}</span>`).join('')}</div>
+            <div class="chip-row">${ingredients.map((i) => {
+              const grams = meal.portions_g ? meal.portions_g[i] : null;
+              // Dry/raw grams, which is how the grocery list and prices work.
+              const qty = grams ? ` · ${Math.round(grams)} g` : '';
+              return `<span class="chip chip-soft">${escapeHtml(i)}${escapeHtml(qty)}</span>`;
+            }).join('')}</div>
           </div>` : ''}
 
         ${steps.length ? `

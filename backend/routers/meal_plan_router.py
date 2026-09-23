@@ -18,7 +18,10 @@ planner = MealPlannerAgent()
 async def _resolve_targets(request: MealPlanRequest) -> dict:
     if request.daily_targets:
         return request.daily_targets
-    nutrient_resp = await analyst.analyse(request.health_profile)
+    # Preferences were being dropped here, so a recomputed prescription treated
+    # every caller as diet-unspecified — and diet type is an input to the iron
+    # and zinc bioavailability factors and to B12 attainability.
+    nutrient_resp = await analyst.analyse(request.health_profile, request.preference_profile)
     return nutrient_resp.daily_targets.model_dump()
 
 

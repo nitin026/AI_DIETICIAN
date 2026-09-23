@@ -26,12 +26,25 @@ from backend.services.food_price_service import (
     food_price_context,
     normalize_ingredient_for_budget,
 )
+from backend.services.food_composition import estimate_meal_nutrition
 from backend.services.youtube_service import get_recipe_url
 from backend.services.quality_control_service import critique_meal_plan
 from backend.prompts.critic_prompts import build_meal_plan_regeneration_prompt
 
 DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 MEAL_KEYS = ("breakfast", "mid_morning_snack", "lunch", "evening_snack", "dinner")
+
+#: Share of the day's *energy* allocated to each slot. Energy is the one number
+#: that is genuinely prescribed; protein, carbohydrate, fat and fibre are then
+#: computed from the food that fills the slot (see services/food_composition.py)
+#: rather than assumed to follow the same split.
+MEAL_ENERGY_SHARES: dict[str, float] = {
+    "breakfast": 0.25,
+    "mid_morning_snack": 0.10,
+    "lunch": 0.30,
+    "evening_snack": 0.10,
+    "dinner": 0.25,
+}
 
 
 def _meal_plan_concurrency() -> int:
@@ -189,10 +202,7 @@ class MealPlannerAgent:
 
         # Recompute totals: an emptied slot must not still be credited to the day.
         for day_plan in generated_days:
-            for nutrient in ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g"):
-                day_plan["daily_totals"][nutrient] = round(
-                    sum(float(day_plan[key].get(nutrient) or 0) for key in MEAL_KEYS), 1
-                )
+            day_plan["daily_totals"] = self._sum_day(day_plan, daily_targets)
 
         week: list[dict] = []
         groceries: dict[str, str] = {}
@@ -216,6 +226,7 @@ class MealPlannerAgent:
         return MealPlanResponse(
             week=week,
             weekly_grocery_list=groceries,
+            macro_gap_vs_target=self._macro_gap(week, daily_targets),
             # Without this a fully templated week is indistinguishable from a
             # personalised one. Users of a health tool are entitled to know when
             # the personalisation did not run.
@@ -227,6 +238,35 @@ class MealPlannerAgent:
                 if template_days else None
             ),
         )
+
+    @staticmethod
+    def _macro_gap(week: list[dict], daily_targets: dict) -> dict:
+        """
+        How the week's food compares with the prescription, per nutrient.
+
+        Now that macros are computed from the food rather than copied from the
+        targets, the two can disagree — and usually do: an Indian vegetarian
+        week portioned to its energy allocation runs carbohydrate-heavy against
+        a diabetic's target. That gap is clinically meaningful, so it is
+        reported rather than asserted away. `_validate_constraints` deliberately
+        does not reject on it; see the comment there.
+        """
+        gap: dict[str, dict] = {}
+        for nutrient in ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g"):
+            values = [day["daily_totals"].get(nutrient) for day in week]
+            known = [float(v) for v in values if v is not None]
+            target = float(daily_targets.get(nutrient) or 0)
+            if not known or not target:
+                continue
+            average = sum(known) / len(known)
+            gap[nutrient] = {
+                "target": round(target, 1),
+                "plan_average": round(average, 1),
+                "difference": round(average - target, 1),
+                "percent_of_target": round(average / target * 100, 1),
+                "days_measured": len(known),
+            }
+        return gap
 
     @staticmethod
     def _degradation_reason(exc: BaseException) -> str:
@@ -320,56 +360,56 @@ class MealPlannerAgent:
         if south:
             breakfasts = [
                 ("Vegetable oats upma", ["oats", "onion", "carrot", "mustard seeds", "oil"]),
-                ("Idli with sambar", ["idli rice", "urad dal", "toor dal", "mixed vegetables"]),
-                ("Ragi porridge with almonds", ["ragi flour", "almond", "jaggery", "water"]),
+                ("Idli with sambar", ["idli rice", "urad dal", "toor dal", "mixed vegetables", "oil"]),
+                ("Ragi porridge with almonds", ["ragi flour", "almond", "jaggery", "milk"]),
                 ("Vegetable semiya upma", ["semiya", "beans", "carrot", "oil"]),
-                ("Pesarattu with chutney", ["green gram", "rice", "ginger", "coriander"]),
+                ("Pesarattu with chutney", ["green gram", "rice", "ginger", "coriander", "oil"]),
                 ("Millet pongal", ["millet", "moong dal", "pepper", "cumin", "oil"]),
-                ("Adai with vegetable chutney", ["chana dal", "toor dal", "rice", "coriander"]),
+                ("Adai with vegetable chutney", ["chana dal", "toor dal", "rice", "coriander", "oil"]),
             ]
             lunches = [
-                ("Sambar rice with cucumber salad", ["rice", "toor dal", "mixed vegetables", "cucumber"]),
+                ("Sambar rice with cucumber salad", ["rice", "toor dal", "mixed vegetables", "cucumber", "oil"]),
                 ("Lemon millet rice with dal", ["millet", "moong dal", "lemon", "oil"]),
                 ("Brown rice rasam with cabbage poriyal", ["brown rice", "toor dal", "tomato", "cabbage"]),
-                ("Rice, dal, and mixed vegetable kootu", ["rice", "moong dal", "mixed vegetables"]),
+                ("Rice, dal, and mixed vegetable kootu", ["rice", "moong dal", "mixed vegetables", "coconut", "oil"]),
                 ("Vegetable bisi bele bath", ["rice", "toor dal", "mixed vegetables", "oil"]),
                 ("Tamarind rice with dal and salad", ["rice", "tamarind", "toor dal", "salad"]),
             ]
             dinners = [
                 ("Ragi dosa with chutney", ["ragi flour", "rice", "coriander", "oil"]),
-                ("Vegetable pongal", ["rice", "moong dal", "pepper", "mixed vegetables"]),
-                ("Vegetable uttapam", ["rice", "urad dal", "onion", "tomato"]),
+                ("Vegetable pongal", ["rice", "moong dal", "pepper", "mixed vegetables", "ghee"]),
+                ("Vegetable uttapam", ["rice", "urad dal", "onion", "tomato", "oil"]),
                 ("Tomato rice with sprouts salad", ["rice", "tomato", "sprouts", "oil"]),
                 ("Millet upma with dal", ["millet", "moong dal", "mixed vegetables", "oil"]),
-                ("Vegetable stew with appam", ["rice", "coconut", "mixed vegetables"]),
+                ("Vegetable stew with appam", ["rice", "coconut", "mixed vegetables", "oil"]),
             ]
         else:
             breakfasts = [
                 ("Vegetable dalia", ["broken wheat", "mixed vegetables", "oil", "cumin"]),
                 ("Besan chilla with mint chutney", ["besan", "onion", "tomato", "coriander", "oil"]),
-                ("Oats porridge with almonds", ["oats", "almond", "cinnamon", "water"]),
-                ("Sprouts chaat with toast", ["sprouts", "onion", "tomato", "lemon", "multigrain bread"]),
+                ("Oats porridge with almonds", ["oats", "almond", "cinnamon", "milk"]),
+                ("Sprouts chaat with toast", ["sprouts", "onion", "tomato", "lemon", "multigrain bread", "peanut"]),
                 ("Moong dal cheela", ["moong dal", "ginger", "coriander", "oil"]),
                 ("Vegetable poha", ["poha", "onion", "peas", "curry leaves", "oil"]),
                 ("Stuffed vegetable paratha", ["atta", "mixed vegetables", "oil"]),
-                ("Ragi porridge with jaggery", ["ragi flour", "jaggery", "water"]),
+                ("Ragi porridge with jaggery", ["ragi flour", "jaggery", "milk"]),
             ]
             lunches = [
-                ("Rajma brown rice with salad", ["rajma", "brown rice", "onion", "tomato", "salad"]),
-                ("Chole with millet roti", ["chickpea", "millet", "onion", "tomato"]),
+                ("Rajma brown rice with salad", ["rajma", "brown rice", "onion", "tomato", "salad", "oil"]),
+                ("Chole with millet roti", ["chickpea", "millet", "onion", "tomato", "oil"]),
                 ("Dal, rice, and lauki sabzi", ["toor dal", "rice", "lauki", "oil"]),
-                ("Soya matar curry with roti", ["soy chunks", "peas", "atta", "tomato"]),
-                ("Sambar millet bowl", ["millet", "toor dal", "mixed vegetables"]),
-                ("Chana masala with jeera rice", ["chickpea", "rice", "cumin", "tomato"]),
+                ("Soya matar curry with roti", ["soy chunks", "peas", "atta", "tomato", "oil"]),
+                ("Sambar millet bowl", ["millet", "toor dal", "mixed vegetables", "oil"]),
+                ("Chana masala with jeera rice", ["chickpea", "rice", "cumin", "tomato", "oil"]),
                 ("Masoor dal with rice and salad", ["masoor dal", "rice", "salad", "oil"]),
             ]
             dinners = [
-                ("Phulka with mixed veg and dal", ["atta", "mixed vegetables", "toor dal"]),
-                ("Moong dal khichdi with salad", ["moong dal", "rice", "salad", "cumin"]),
+                ("Phulka with mixed veg and dal", ["atta", "mixed vegetables", "toor dal", "oil"]),
+                ("Moong dal khichdi with salad", ["moong dal", "rice", "salad", "cumin", "ghee"]),
                 ("Vegetable pulao", ["rice", "mixed vegetables", "oil", "spices"]),
                 ("Dal tadka with tinda sabzi", ["toor dal", "tinda", "oil", "cumin"]),
                 ("Chana dal with rice", ["chana dal", "rice", "onion", "oil"]),
-                ("Palak dal with phulka", ["spinach", "moong dal", "atta"]),
+                ("Palak dal with phulka", ["spinach", "moong dal", "atta", "oil"]),
                 ("Mixed vegetable curry with roti", ["mixed vegetables", "atta", "tomato", "oil"]),
             ]
 
@@ -382,7 +422,7 @@ class MealPlannerAgent:
             ]
             lunches += [
                 ("Kadhi with rice and kachumber", ["besan", "curd", "rice", "cucumber", "onion"]),
-                ("Vegetable khichdi with curd", ["rice", "moong dal", "curd", "mixed vegetables"]),
+                ("Vegetable khichdi with curd", ["rice", "moong dal", "curd", "mixed vegetables", "ghee"]),
             ]
             dinners += [
                 ("Paneer bhurji with phulka", ["paneer", "onion", "tomato", "atta"]),
@@ -471,16 +511,7 @@ class MealPlannerAgent:
         fat = float(daily_targets.get("fat_g") or 55)
         fiber = float(daily_targets.get("fiber_g") or 25)
         water = float(daily_targets.get("water_ml") or 2500)
-        #: Share of the day's energy allocated to each slot. These are still
-        #: target-derived rather than computed from the food — that is audit
-        #: item 6 and is tracked separately.
-        shares = {
-            "breakfast": 0.25,
-            "mid_morning_snack": 0.10,
-            "lunch": 0.30,
-            "evening_snack": 0.10,
-            "dinner": 0.25,
-        }
+        shares = MEAL_ENERGY_SHARES
         terms = self.exclusion_terms(preferences)
         day: dict = {"day": day_name}
         for meal_key, share in shares.items():
@@ -512,11 +543,7 @@ class MealPlannerAgent:
             day[meal_key] = {
                 "name": name,
                 "ingredients": normalized_ingredients,
-                "calories": round(calories * share, 1),
-                "protein_g": round(protein * share, 1),
-                "carbs_g": round(carbs * share, 1),
-                "fat_g": round(fat * share, 1),
-                "fiber_g": round(fiber * share, 1),
+                **self._nutrition_fields(normalized_ingredients, calories * share),
                 "preparation_time_minutes": 15 if "snack" in meal_key else 25,
                 "difficulty": "easy" if preferences.cooking_skill.value == "beginner" else "moderate",
                 "estimated_cost_inr": estimated_cost,
@@ -527,16 +554,36 @@ class MealPlannerAgent:
                     "Adjust portions to match hunger and prescribed targets.",
                 ],
             }
-        day["daily_totals"] = {
-            "calories": round(calories, 1),
-            "protein_g": round(protein, 1),
-            "carbs_g": round(carbs, 1),
-            "fat_g": round(fat, 1),
-            "fiber_g": round(fiber, 1),
-            "water_ml": round(water, 1),
-        }
+        day["daily_totals"] = self._sum_day(day, daily_targets)
         day["grocery_recommendations"] = []
         return day
+
+    @staticmethod
+    def _nutrition_fields(ingredients: list[str], target_kcal: float) -> dict:
+        """
+        Macros for one meal, computed from its ingredients.
+
+        Replaces `daily_target x fixed_share`, which reported the same numbers
+        for every dish in a slot regardless of what was in it. Calories stay
+        anchored to the slot's allocation because that is prescribed; the rest
+        now follows from the food.
+
+        When too few ingredients resolve against the composition table the
+        macros come back as None and the meal is labelled "unavailable"
+        confidence, so the UI can say "not calculated" instead of showing a
+        number nobody computed.
+        """
+        nutrition = estimate_meal_nutrition(ingredients, target_kcal)
+        return {
+            "calories": nutrition.calories,
+            "protein_g": nutrition.protein_g,
+            "carbs_g": nutrition.carbs_g,
+            "fat_g": nutrition.fat_g,
+            "fiber_g": nutrition.fiber_g,
+            "portions_g": nutrition.portions,
+            "nutrition_confidence": nutrition.confidence,
+            "unresolved_ingredients": nutrition.unresolved,
+        }
 
     @staticmethod
     def _unavailable_meal(reason: str) -> dict:
@@ -560,6 +607,9 @@ class MealPlannerAgent:
             "estimated_cost_inr": 0.0,
             "affordability_score": 0.0,
             "recipe_steps": [],
+            "portions_g": {},
+            "nutrition_confidence": "unavailable",
+            "unresolved_ingredients": [],
             "unavailable": True,
             "unavailable_reason": reason,
         }
@@ -661,6 +711,8 @@ class MealPlannerAgent:
             meal = result.get(meal_key)
             if not isinstance(meal, dict):
                 raise ValueError(f"The meal-planning model omitted required meal: {meal_key}")
+            if not isinstance(meal.get("ingredients"), list) or not meal.get("name"):
+                raise ValueError(f"{meal_key} must name a dish and list its ingredients")
             ingredients = [
                 normalize_ingredient_for_budget(
                     str(item).strip(),
@@ -674,28 +726,26 @@ class MealPlannerAgent:
             normalized[meal_key] = {
                 "name": str(meal["name"]).strip(),
                 "ingredients": ingredients,
-                "calories": float(meal["calories"]),
-                "protein_g": float(meal["protein_g"]),
-                "carbs_g": float(meal["carbs_g"]),
-                "fat_g": float(meal["fat_g"]),
-                "fiber_g": float(meal["fiber_g"]),
-                "preparation_time_minutes": int(meal["preparation_time_minutes"]),
-                "difficulty": str(meal["difficulty"]).strip().lower(),
+                # Macros are computed from the ingredients, not read from the
+                # model. The same rule the nutrient engine already enforces:
+                # the LLM may name the food, it may not state the numbers.
+                **self._nutrition_fields(
+                    ingredients,
+                    float(daily_targets.get("calories", 0)) * MEAL_ENERGY_SHARES[meal_key],
+                ),
+                "preparation_time_minutes": int(meal.get("preparation_time_minutes") or (10 if "snack" in meal_key else 25)),
+                "difficulty": str(meal.get("difficulty") or "moderate").strip().lower(),
                 "estimated_cost_inr": estimated_cost,
                 "affordability_score": calculate_meal_affordability(ingredients, estimated_cost),
-                "recipe_steps": [str(step).strip() for step in meal["recipe_steps"] if str(step).strip()],
+                "recipe_steps": [
+                    str(step).strip() for step in (meal.get("recipe_steps") or []) if str(step).strip()
+                ],
             }
-        totals = result.get("daily_totals")
-        if not isinstance(totals, dict):
-            raise ValueError("The meal-planning model omitted required daily_totals")
-        normalized["daily_totals"] = {
-            "calories": float(totals["calories"]),
-            "protein_g": float(totals["protein_g"]),
-            "carbs_g": float(totals["carbs_g"]),
-            "fat_g": float(totals["fat_g"]),
-            "fiber_g": float(totals["fiber_g"]),
-            "water_ml": float(totals["water_ml"]),
-        }
+        # Totals are summed from the meals rather than taken from the model, for
+        # the same reason. Previously they were the model's own claim, or in the
+        # compact path a copy of the targets, which made the "within 20% of
+        # target" check compare the targets against themselves.
+        normalized["daily_totals"] = self._sum_day(normalized, daily_targets)
         normalized["grocery_recommendations"] = self._normalize_groceries(
             result.get("grocery_recommendations", [])
         )
@@ -712,17 +762,10 @@ class MealPlannerAgent:
             "e": "evening_snack",
             "d": "dinner",
         }
-        shares = {
-            "breakfast": 0.25,
-            "mid_morning_snack": 0.10,
-            "lunch": 0.30,
-            "evening_snack": 0.10,
-            "dinner": 0.25,
-        }
         expanded: dict = {}
         for short_key, meal_key in meal_map.items():
             meal = result.get(short_key, {})
-            share = shares[meal_key]
+            share = MEAL_ENERGY_SHARES[meal_key]
             is_snack = "snack" in meal_key
             ingredients = [
                 normalize_ingredient_for_budget(
@@ -737,23 +780,41 @@ class MealPlannerAgent:
             expanded[meal_key] = {
                 "name": str(meal.get("n", "")).strip(),
                 "ingredients": ingredients,
-                "calories": round(float(daily_targets.get("calories", 0)) * share, 1),
-                "protein_g": round(float(daily_targets.get("protein_g", 0)) * share, 1),
-                "carbs_g": round(float(daily_targets.get("carbs_g", 0)) * share, 1),
-                "fat_g": round(float(daily_targets.get("fat_g", 0)) * share, 1),
-                "fiber_g": round(float(daily_targets.get("fiber_g", 0)) * share, 1),
+                **self._nutrition_fields(
+                    ingredients, float(daily_targets.get("calories", 0)) * share
+                ),
                 "preparation_time_minutes": 10 if is_snack else 25,
                 "difficulty": "easy" if preferences.cooking_skill.value == "beginner" else "moderate",
                 "estimated_cost_inr": estimated_cost,
                 "affordability_score": calculate_meal_affordability(ingredients, estimated_cost),
                 "recipe_steps": ["Prepare the listed ingredients and cook to taste."],
             }
-        expanded["daily_totals"] = {
-            key: float(daily_targets.get(key, 0))
-            for key in ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g", "water_ml")
-        }
+        expanded["daily_totals"] = self._sum_day(expanded, daily_targets)
         expanded["grocery_recommendations"] = []
         return expanded
+
+    @staticmethod
+    def _sum_day(day_plan: dict, daily_targets: dict) -> dict:
+        """
+        Add up what the day's meals actually contain.
+
+        This used to be a copy of the targets, which made the "within 20% of
+        target" check in _validate_constraints compare the targets against
+        themselves and therefore always pass.
+        """
+        totals: dict[str, float | None] = {}
+        for nutrient in ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g"):
+            values = [
+                day_plan[key].get(nutrient)
+                for key in MEAL_KEYS
+                if isinstance(day_plan.get(key), dict)
+            ]
+            known = [float(v) for v in values if v is not None]
+            # A day with an uncomputable meal gets no total for that nutrient,
+            # rather than a total that quietly omits part of the food.
+            totals[nutrient] = round(sum(known), 1) if len(known) == len(values) else None
+        totals["water_ml"] = float(daily_targets.get("water_ml", 0) or 0)
+        return totals
 
     def _normalize_groceries(self, items: list) -> list[dict[str, str]]:
         if not isinstance(items, list):
@@ -825,11 +886,17 @@ class MealPlannerAgent:
                 f"daily cost INR {daily_cost:g} exceeds {preferences.budget.value} budget cap INR {limit:g}"
             )
 
+        # Energy only. Macros used to be `target x fixed_share`, so this loop
+        # compared the targets against themselves and could never fail. Now that
+        # they are computed from the food, protein and carbohydrate legitimately
+        # vary with the dish — a dal-and-rice day really is carbohydrate-heavy —
+        # and rejecting the plan for that would send the model into a
+        # regeneration loop chasing a split no real Indian meal has. The gap is
+        # reported instead, by `macro_gap_vs_target` on the response.
         tolerance = 0.20
-        for nutrient in ("calories", "protein_g", "carbs_g", "fat_g", "fiber_g"):
-            target = float(daily_targets.get(nutrient) or 0)
-            actual = float(day_plan["daily_totals"].get(nutrient) or 0)
-            if target and abs(actual - target) / target > tolerance:
-                raise ValueError(
-                    f"{nutrient} total {actual:g} must be within 20% of target {target:g}"
-                )
+        actual = day_plan["daily_totals"].get("calories")
+        target = float(daily_targets.get("calories") or 0)
+        if target and actual is not None and abs(float(actual) - target) / target > tolerance:
+            raise ValueError(
+                f"calories total {float(actual):g} must be within 20% of target {target:g}"
+            )
