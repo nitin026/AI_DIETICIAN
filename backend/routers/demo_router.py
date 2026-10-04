@@ -7,15 +7,21 @@ for pitch meetings, demonstrations, and clinical testing.
 """
 from __future__ import annotations
 
+import math
+import uuid
 from typing import Any, Optional
-from fastapi import APIRouter, HTTPException, status
+from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, Field
 
 from backend.config import get_settings
 from backend.services.demo_persona_service import activate_persona, list_personas, PERSONAS
 from backend.services.auth_service import create_access_token
+from backend.services.rate_limit import SlidingWindowLimiter, client_key
 
 router = APIRouter()
+
+#: Each activation seeds ~16 rows and needs no login, so it is rate-limited.
+demo_limiter = SlidingWindowLimiter(max_events=5, window_seconds=60 * 60)
 
 ID_ALIASES: dict[str, str] = {
     "rahul": "metabolic_reversal",
@@ -41,13 +47,28 @@ async def get_personas() -> dict[str, Any]:
     return {"personas": list_personas()}
 
 
+@router.get("/status")
+async def demo_status() -> dict[str, bool]:
+    """Whether demo personas are offered here; the frontend hides the button when not."""
+    return {"enabled": bool(get_settings().enable_demo_personas)}
+
+
 @router.post("/activate")
-async def activate_persona_endpoint(request: ActivatePersonaRequest) -> dict[str, Any]:
+async def activate_persona_endpoint(
+    request: ActivatePersonaRequest, http_request: Request
+) -> dict[str, Any]:
     """Activate a demo persona with full profile, 14 days of adherence logs, and meal plan."""
     if not get_settings().enable_demo_personas:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Demo personas are disabled on this deployment.",
+        )
+    wait = demo_limiter.hit(client_key(http_request))
+    if wait:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many demo sessions from this address. Try again later.",
+            headers={"Retry-After": str(math.ceil(wait))},
         )
 
     raw_key = request.persona_key or request.persona_id or "metabolic_reversal"
@@ -55,8 +76,12 @@ async def activate_persona_endpoint(request: ActivatePersonaRequest) -> dict[str
     if resolved_id not in PERSONAS:
         resolved_id = "metabolic_reversal"
 
-    # No caller-supplied target: the persona seeds only its own fixed demo id.
-    result = activate_persona(resolved_id)
+    # Every activation gets its own throwaway account. All callers used to share
+    # the persona's fixed id, so one visitor's chat was the next visitor's
+    # history, and every call appended another 14 logs to the same account.
+    # The id is still server-chosen: no caller-supplied target (see above).
+    session_user_id = f"demo-{resolved_id}-{uuid.uuid4().hex[:12]}"
+    result = activate_persona(resolved_id, target_user_id=session_user_id)
     persona = PERSONAS[resolved_id]
     active_uid = result["user_id"]
 

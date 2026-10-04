@@ -38,7 +38,8 @@ PUBLIC_PATHS = {
     "/api/auth/signup",
     "/api/auth/login",
     "/api/demo/personas",
-    "/api/demo/activate",   # fixed demo accounts only — see test_demo_activate_*
+    "/api/demo/activate",   # throwaway demo accounts only — see test_demo_activate_*
+    "/api/demo/status",
 }
 
 
