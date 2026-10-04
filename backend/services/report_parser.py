@@ -358,6 +358,12 @@ async def _extract_with_gemini(content: bytes, filename: str, content_type: str)
         "Ignore method names and assay generations (e.g. '3rd generation', 'CKD-EPI 2021'). "
         "Return strict JSON with these keys: " + json.dumps(schema)
     )
+    if content_type.startswith("image/"):
+        # Photographed reports carry EXIF (location, device, time); re-encode
+        # without it before the image leaves the server.
+        from backend.services.chat_image_service import strip_and_shrink
+
+        content, content_type = strip_and_shrink(content, content_type)
     payload = {
         "contents": [
             {

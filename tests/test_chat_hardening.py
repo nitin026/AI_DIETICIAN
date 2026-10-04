@@ -134,3 +134,31 @@ def test_prompt_asks_for_the_users_language():
     prompt = build_chat_prompt(message="x", user_context={}, chat_history=[], icmr_context=[],
                                safety_prefix="", reply_language="ta")
     assert "Reply in Tamil" in prompt
+
+
+# ── 3.8: voice answers respect the caller's profile, without identity ───────
+
+def test_voice_prompt_includes_constraints_but_not_identity(monkeypatch, auth_user):
+    import asyncio
+    from backend.services import llm_service
+    from backend.services.storage_service import storage
+    from backend.services.voice_assistant_service import answer_for_intent
+
+    client = TestClient(app)
+    user_id, _ = auth_user(client)
+    storage.upsert_profile(user_id, {
+        "health_profile": {"name": "Ramesh Kumar", "age": 52, "gender": "male", "height_cm": 168,
+                           "weight_kg": 74, "activity_level": "sedentary",
+                           "diseases": ["type 2 diabetes"]},
+        "preference_profile": {"dietary_preference": "vegetarian", "allergies": ["peanut"]},
+    })
+    seen = {}
+
+    async def fake_generate(prompt, **kwargs):
+        seen["prompt"] = prompt
+        return "Have a katori of dal."
+
+    monkeypatch.setattr(llm_service, "generate", fake_generate)
+    asyncio.run(answer_for_intent("meal_question", "low", "what should I eat for dinner", user_id))
+    assert "peanut" in seen["prompt"] and "type 2 diabetes" in seen["prompt"]
+    assert "Ramesh" not in seen["prompt"]

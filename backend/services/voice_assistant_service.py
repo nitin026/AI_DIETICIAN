@@ -106,7 +106,36 @@ def procedural_answer(intent: str, risk_level: str) -> str | None:
     return PROCEDURAL_ANSWERS.get(intent)
 
 
-async def answer_for_intent(intent: str, risk_level: str, transcript: str) -> str:
+def _caller_context(user_id: str | None) -> str:
+    """
+    What a spoken answer must respect about this caller: diet, the never-serve
+    list and conditions. Voice answers used to see none of it, so a diabetic
+    caller got generic advice and an allergic one could be told to eat the
+    allergen. No name or contact details are included.
+    """
+    if not user_id or user_id == UNASSIGNED_USER_ID:
+        return ""
+    try:
+        from backend.services.user_exclusions import exclusions_for_user, saved_profiles
+
+        health, prefs = saved_profiles(user_id)
+        exclusions = exclusions_for_user(user_id)
+    except Exception:  # noqa: BLE001 - no profile means no extra context
+        return ""
+    parts = []
+    if prefs is not None:
+        parts.append(f"Diet: {prefs.dietary_preference.value}.")
+    never = sorted({rule[2] for rule in exclusions.rules})
+    if never:
+        parts.append("Never suggest: " + ", ".join(never) + ".")
+    if health is not None and health.diseases:
+        parts.append("Conditions: " + ", ".join(health.diseases) + ".")
+    if health is not None and health.pregnant:
+        parts.append("The caller is pregnant.")
+    return " ".join(parts)
+
+
+async def answer_for_intent(intent: str, risk_level: str, transcript: str, user_id: str | None = None) -> str:
     """
     The reply to one voice turn.
 
@@ -127,8 +156,10 @@ async def answer_for_intent(intent: str, risk_level: str, transcript: str) -> st
 
     context = retrieve(f"{transcript} Indian nutrition ICMR-NIN diet", k=3)
     grounding = "\n".join(f"- {passage['text'][:400]}" for passage in context)
+    context = _caller_context(user_id)
     prompt = (
-        f"The caller asked: {transcript}\n\n"
+        (f"About the caller (respect this): {context}\n\n" if context else "")
+        + f"The caller asked: {transcript}\n\n"
         + (f"Relevant guideline extracts:\n{grounding}\n\n" if grounding else "")
         + "Answer the question that was asked, for a spoken reply."
     )
@@ -177,7 +208,8 @@ async def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
             "normalized_query": normalized_query,
         },
     })
-    answer = flag.message if flag is not None else await answer_for_intent(intent, risk_level, normalized_query)
+    answer = (flag.message if flag is not None
+              else await answer_for_intent(intent, risk_level, normalized_query, user_id))
     answered_by_model = procedural_answer(intent, risk_level) is None and intent in QUESTION_INTENTS
     outbound = send_message({
         "user_id": user_id,
