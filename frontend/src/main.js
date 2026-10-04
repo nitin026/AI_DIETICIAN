@@ -34,8 +34,6 @@ import { renderDoctor } from './steps/step10-doctor.js';
 import { renderObservability } from './steps/step11-observability.js';
 import { renderMetabolicLab } from './steps/metabolic-view.js';
 import { toast } from './toast.js';
-import { postJSON, getJSON } from './api.js';
-import { setAuthSession } from './session.js';
 
 /* ── Steps ─────────────────────────────────────────────────────────── */
 
@@ -435,14 +433,19 @@ function initHeaderControls() {
   if (!host) return;
   host.innerHTML = '';
 
-  // 1. Demo Persona Switcher (High visibility for investors & evaluation)
-  const demoBtn = document.createElement('button');
-  demoBtn.type = 'button';
-  demoBtn.className = 'demo-pill-btn';
-  demoBtn.innerHTML = `<span>⚡</span><span>Demo Mode</span>`;
-  demoBtn.title = 'Switch between pre-seeded patient clinical profiles';
-  demoBtn.addEventListener('click', showDemoPersonaModal);
-  host.appendChild(demoBtn);
+  // 1. Demo persona switcher — only where the deployment enables demos. It was
+  //    shown to everyone, and one click replaced a real user's session with a
+  //    seeded account. Added asynchronously so the header never waits on it.
+  getJSON('/api/demo/status', { silent: true, timeout: 5000 }).then((res) => {
+    if (!res?.enabled || host.querySelector('.demo-pill-btn')) return;
+    const demoBtn = document.createElement('button');
+    demoBtn.type = 'button';
+    demoBtn.className = 'demo-pill-btn';
+    demoBtn.innerHTML = `<span>⚡</span><span>Demo Mode</span>`;
+    demoBtn.title = 'Try the app with a fictional sample patient';
+    demoBtn.addEventListener('click', showDemoPersonaModal);
+    host.prepend(demoBtn);
+  });
 
   if (isAuthenticated()) {
     const user = getCurrentUser() || {};
