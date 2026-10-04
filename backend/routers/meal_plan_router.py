@@ -6,6 +6,7 @@ from loguru import logger
 
 from backend.agents.meal_planner import MealPlannerAgent
 from backend.deps import assert_can_access, current_user_id
+from backend.services.rate_limit import limit
 from backend.models.request_models import MealPlanRequest
 from backend.models.response_models import MealPlanResponse
 from backend.services import job_service
@@ -59,7 +60,7 @@ def _resolve_targets(request: MealPlanRequest) -> dict:
 @router.post("", response_model=MealPlanResponse)
 async def generate_meal_plan(
     request: MealPlanRequest,
-    user_id: str = Depends(current_user_id),
+    user_id: str = limit("meal_plan"),
 ) -> MealPlanResponse:
     """
     Generate a 7-day personalised Indian meal plan (blocking).
@@ -82,7 +83,7 @@ async def generate_meal_plan(
 @router.post("/async", status_code=202)
 async def generate_meal_plan_async(
     request: MealPlanRequest,
-    user_id: str = Depends(current_user_id),
+    user_id: str = limit("meal_plan"),
 ) -> dict:
     """
     Kick off generation in the background and return a job id immediately.

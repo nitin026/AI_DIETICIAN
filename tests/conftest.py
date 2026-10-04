@@ -36,6 +36,9 @@ os.environ["JWT_SECRET_KEY"] = secrets.token_hex(32)
 os.environ["APP_ENV"] = "dev"
 # The demo routes are off by default; the suite exercises them deliberately.
 os.environ.setdefault("ENABLE_DEMO_PERSONAS", "true")
+# The suite signs up hundreds of accounts from one address; the limits have
+# their own tests (tests/test_rate_limits.py), which switch them back on.
+os.environ.setdefault("RATE_LIMITS_ENABLED", "false")
 
 
 @pytest.fixture(scope="session", autouse=True)

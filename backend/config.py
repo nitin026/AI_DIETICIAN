@@ -73,7 +73,12 @@ class Settings(BaseSettings):
     # â”€â”€ FastAPI Server â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     api_host: str = "0.0.0.0"
     api_port: int = 8000
-    api_workers: int = 2
+    #: One worker until background jobs, the login throttle and rate limits
+    #: live in Redis: each worker keeps its own copy, so with two a client got
+    #: twice the budget and a job started on one was "not found" on the other.
+    api_workers: int = 1
+    #: Per-account limits on paid routes (services/rate_limit.ACTION_LIMITS).
+    rate_limits_enabled: bool = True
     log_level: str = "INFO"
 
     # â”€â”€ LLM Request Settings â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

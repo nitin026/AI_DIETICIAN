@@ -1,6 +1,8 @@
 """Clinical report parsing with Gemini multimodal extraction and local fallbacks."""
 from __future__ import annotations
 
+import asyncio
+
 import base64
 import json
 import os
@@ -322,12 +324,14 @@ async def extract_biomarkers_from_file(
     content_type = content_type or _guess_mime_type(filename)
     if not allow_ai:
         # The person has refused AI processing: read the text locally only.
-        return _extract_with_regex(_extract_text_locally(content, filename), warnings=warnings)
+        # PDF parsing is CPU-bound; in a thread it does not stall every request.
+        text = await asyncio.to_thread(_extract_text_locally, content, filename)
+        return _extract_with_regex(text, warnings=warnings)
     try:
         extracted = await _extract_with_gemini(content, filename, content_type)
     except Exception as exc:
         logger.warning("Gemini report extraction failed ({}); using local fallback.", exc)
-        text = _extract_text_locally(content, filename)
+        text = await asyncio.to_thread(_extract_text_locally, content, filename)
         return _extract_with_regex(text, warnings=warnings)
 
     # The model is not exempt from the plausibility screen or the lipid guard.

@@ -60,3 +60,54 @@ def client_key(request) -> str:
         if forwarded:
             return forwarded.split(",")[0].strip()
     return request.client.host if request.client else "unknown"
+
+
+# ── Per-action limits for expensive routes ─────────────────────────────────
+# Each LLM call, OCR and transcription is paid per request, and nothing
+# stopped one account (or a script holding its token) from looping a route.
+# Generous for a person, tight for a script. (events, window seconds)
+ACTION_LIMITS: dict[str, tuple[int, float]] = {
+    # Per client address, so loose: Indian mobile carriers put many people
+    # behind one address (CGNAT).
+    "signup": (60, 60 * 60),
+    "chat": (40, 10 * 60),
+    "meal_plan": (12, 60 * 60),
+    "report_upload": (20, 60 * 60),
+    "image_upload": (40, 60 * 60),
+    "voice": (60, 60 * 60),
+}
+_action_limiters = {name: SlidingWindowLimiter(n, window) for name, (n, window) in ACTION_LIMITS.items()}
+
+
+def enforce(action: str, key: str) -> None:
+    """Raise 429 with Retry-After when `key` has used up `action`'s budget."""
+    from fastapi import HTTPException
+
+    from backend.config import get_settings
+
+    if not get_settings().rate_limits_enabled:
+        return
+    wait = _action_limiters[action].hit(key)
+    if wait:
+        seconds = int(wait) + 1
+        when = f"{seconds} seconds" if seconds < 90 else f"{round(seconds / 60)} minutes"
+        raise HTTPException(status_code=429, detail=f"Too many requests. Please try again in {when}.",
+                            headers={"Retry-After": str(seconds)})
+
+
+def limit(action: str):
+    """Dependency: limit `action` per signed-in account."""
+    from fastapi import Depends
+
+    from backend.deps import current_user_id
+
+    async def dependency(user_id: str = Depends(current_user_id)) -> str:
+        enforce(action, f"user:{user_id}")
+        return user_id
+
+    return Depends(dependency)
+
+
+def reset_action_limits() -> None:
+    for limiter in _action_limiters.values():
+        limiter.reset()

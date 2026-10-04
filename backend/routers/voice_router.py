@@ -24,9 +24,15 @@ async def transcribe_voice(
     source_language: str | None = Form(default=None),
     user_id: str = Depends(require_consent("ai_processing")),
 ) -> dict:
-    content = await file.read()
+    from backend.services.rate_limit import enforce
+    from backend.services.uploads import LIMITS, read_limited, sniff
+
+    enforce("voice", f"user:{user_id}")
+    content = await read_limited(file, LIMITS["audio"])
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded audio is empty.")
+    if not (sniff(content) or "").startswith("audio/"):
+        raise HTTPException(status_code=415, detail="Upload a voice recording (WebM, Ogg, WAV, MP3 or M4A).")
     return await transcribe_audio(
         content,
         file.filename or "voice.webm",

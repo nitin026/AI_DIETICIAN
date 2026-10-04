@@ -113,9 +113,14 @@ class AuthResponse(BaseModel):
 
 @router.post("/signup", response_model=AuthResponse, status_code=status.HTTP_201_CREATED)
 async def signup(
-    payload: SignUpRequest, response: Response, db: Session = Depends(get_db)
+    payload: SignUpRequest, response: Response, request: Request, db: Session = Depends(get_db)
 ) -> AuthResponse:
     """Register a new user account with secure password hashing."""
+    # Each signup costs a bcrypt hash and a row; scripts creating accounts in
+    # bulk are limited per address (services/rate_limit.ACTION_LIMITS).
+    from backend.services.rate_limit import client_key, enforce
+
+    enforce("signup", f"ip:{client_key(request)}")
     email_clean = payload.email.strip().lower()
     name_clean = payload.name.strip()
 
@@ -212,7 +217,8 @@ async def login(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail=(
                 "Too many failed sign-in attempts. Please wait "
-                f"{max(wait // 60, 1)} minute(s) and try again."
+                + (f"{wait} seconds" if wait < 90 else f"{round(wait / 60)} minutes")
+                + " and try again."
             ),
             headers={"Retry-After": str(wait)},
         )

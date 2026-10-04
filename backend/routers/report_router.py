@@ -4,28 +4,30 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from backend.deps import current_user_id
+from backend.services.rate_limit import limit
 from backend.services.storage_service import storage
+from backend.services.uploads import LIMITS, read_limited, sniff
 
 from backend.services.report_parser import biomarker_status, extract_biomarkers_from_file, infer_conditions
 
 # Lab reports are PHI and extraction burns a paid OCR quota: authenticate first.
 router = APIRouter(dependencies=[Depends(current_user_id)])
 
-SUPPORTED_TYPES = {"application/pdf", "image/png", "image/jpeg", "image/jpg"}
+SUPPORTED_TYPES = {"application/pdf", "image/png", "image/jpeg"}
 
 
 @router.post("/upload-report")
 async def upload_report(
     file: UploadFile = File(...),
-    user_id: str = Depends(current_user_id),
+    user_id: str = limit("report_upload"),
 ) -> dict:
-    content_type = file.content_type or ""
-    if content_type not in SUPPORTED_TYPES and not (file.filename or "").lower().endswith((".pdf", ".png", ".jpg", ".jpeg")):
-        raise HTTPException(status_code=415, detail="Upload a PDF, PNG, JPG, or JPEG lab report.")
-
-    content = await file.read()
+    content = await read_limited(file, LIMITS["report"])
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded report is empty.")
+    # Trust the bytes, not the filename or the declared type.
+    content_type = sniff(content)
+    if content_type not in SUPPORTED_TYPES:
+        raise HTTPException(status_code=415, detail="Upload a PDF, PNG, JPG, or JPEG lab report.")
 
     warnings: list[str] = []
     from backend.services import consent_service

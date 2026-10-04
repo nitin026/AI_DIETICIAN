@@ -11,6 +11,7 @@ from loguru import logger
 
 from backend.config import get_settings
 from backend.deps import assert_can_access, current_user_id
+from backend.services.rate_limit import limit
 from backend.models.request_models import ChatRequest
 from backend.models.response_models import ChatResponse
 from backend.prompts.chat_prompt import CHAT_SYSTEM, build_chat_prompt
@@ -556,7 +557,7 @@ async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
 @router.post("", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
-    auth_id: str = Depends(current_user_id),
+    auth_id: str = limit("chat"),
 ) -> ChatResponse:
     return await _answer(request, assert_can_access(request.user_id, auth_id))
 
@@ -583,7 +584,7 @@ def sse(event: str, payload: dict) -> str:
 @router.post("/stream")
 async def chat_stream(
     request: ChatRequest,
-    auth_id: str = Depends(current_user_id),
+    auth_id: str = limit("chat"),
 ) -> StreamingResponse:
     """
     Stream the assistant's reply as the model writes it.

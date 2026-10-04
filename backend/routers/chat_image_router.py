@@ -12,25 +12,16 @@ from backend.deps import assert_can_access, current_user_id, require_consent
 from backend.models.request_models import UserId
 from backend.models.response_models import VisualMealAnalysis
 from backend.services.chat_image_service import analyze_chat_upload, nutrition_from_items
+from backend.services.rate_limit import enforce
 from backend.services.storage_service import storage
+from backend.services.uploads import LIMITS, read_limited, sniff
 
 router = APIRouter(dependencies=[Depends(current_user_id)])
 
 #: Largest photo accepted. Read in chunks so a huge upload is refused before
 #: it is all in memory (it used to be read whole, with no limit).
-MAX_UPLOAD_BYTES = 10 * 1024 * 1024
-_IMAGE_SIGNATURES = (b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n", b"RIFF")
-
-
-async def read_limited(file: UploadFile, limit: int | None = None) -> bytes:
-    limit = limit or MAX_UPLOAD_BYTES
-    chunks, size = [], 0
-    while chunk := await file.read(1024 * 1024):
-        size += len(chunk)
-        if size > limit:
-            raise HTTPException(status_code=413, detail=f"File is larger than {limit // (1024 * 1024)} MB.")
-        chunks.append(chunk)
-    return b"".join(chunks)
+MAX_UPLOAD_BYTES = LIMITS["image"]
+_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 
 
 def _india_today() -> str:
@@ -43,12 +34,13 @@ async def analyze_chat_image(
     file: UploadFile = File(...),
     user_id: str = Depends(require_consent("ai_processing")),
 ) -> dict:
-    del user_id  # identity is enforced, analysis is stateless
-    content = await read_limited(file)
+    enforce("image_upload", f"user:{user_id}")
+    content = await read_limited(file, MAX_UPLOAD_BYTES)
     if not content:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
-    # Trust the bytes, not the extension or the declared type.
-    if not any(content.startswith(sig) for sig in _IMAGE_SIGNATURES):
+    # Trust the bytes, not the extension or the declared type ("RIFF" alone
+    # also matched WAV and AVI).
+    if sniff(content) not in _IMAGE_TYPES:
         raise HTTPException(status_code=415, detail="Upload a JPEG, PNG or WebP photo of the meal.")
     try:
         return await analyze_chat_upload(content, file.filename or "upload", file.content_type)
