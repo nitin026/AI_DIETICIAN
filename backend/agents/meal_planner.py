@@ -777,39 +777,57 @@ class MealPlannerAgent:
         )
         best_normalized = None
         best_score = -1.0
+        # Every retry is built from the original prompt plus the latest
+        # feedback only. Appending to `prompt` nested each critique inside the
+        # next, so the third attempt carried two stale critiques.
+        base_prompt = prompt
+        critic_constraints = {
+            "diet": preference_profile.dietary_preference.value,
+            "fasting": preference_profile.fasting_on(day_name),
+            "never_serve": sorted({rule[2] for rule in exclusions.rules}),
+            "conditions": list(health_profile.diseases),
+            "pregnant": bool(health_profile.pregnant),
+            "age": health_profile.age,
+        }
 
         for attempt in range(3):
             result = await llm_service.generate_json(
                 prompt, system=MEAL_SYSTEM, task="meal_plan"
             )
-            
+
             try:
                 normalized = self._normalize_day(result, day_name, daily_targets, preference_profile)
-                self._validate_constraints(
-                    normalized, preference_profile, daily_targets,
-                    self.exclusion_terms(preference_profile, health_profile, day_name),
-                )
+                self._validate_constraints(normalized, preference_profile, daily_targets, exclusions)
             except ValueError as exc:
                 if attempt == 2:
                     if best_normalized:
                         return best_normalized
                     raise
-                prompt += f"\nYour previous JSON violated this constraint: {exc}. Regenerate the day correctly."
+                prompt = (base_prompt + f"\nYour previous JSON violated this constraint: {exc}. "
+                          "Regenerate the day correctly.")
                 continue
-                
-            critique = await critique_meal_plan(normalized, daily_targets, used_ingredients)
+
+            # A critic failure must not take the whole day down to the template
+            # (it used to raise TypeError on None totals, outside any try).
+            try:
+                critique = await critique_meal_plan(
+                    normalized, daily_targets, used_ingredients, critic_constraints
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.warning(f"Critic failed for {day_name} ({exc}); keeping the validated day.")
+                return best_normalized or normalized
             if critique.score > best_score:
                 best_score = critique.score
                 best_normalized = normalized
-                
+
             if critique.score >= 8.0:
                 return normalized
-                
+
             if attempt == 2:
                 return best_normalized
-                
+
             prompt = build_meal_plan_regeneration_prompt(
-                original_prompt=prompt,
+                original_prompt=base_prompt,
                 missing=critique.missing_requirements,
                 edits=critique.suggested_edits
             )

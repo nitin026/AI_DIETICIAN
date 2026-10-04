@@ -126,3 +126,56 @@ def test_name_is_not_sent_to_the_meal_model(monkeypatch):
             health_profile=health, preference_profile=PreferenceProfile(),
             icmr_context=[], used_meals=[], used_ingredients=[]))
     assert "Priya" not in seen["prompt"] and "SBI" not in seen["prompt"]
+
+
+# ── Meal critic (3.4) ───────────────────────────────────────────────────────
+
+def _critic_day(calories):
+    meals = {key: {"name": "Dal rice", "ingredients": ["toor dal", "rice"],
+                   "portions_g": {"toor dal": 40, "rice": 60}}
+             for key in ("breakfast", "mid_morning_snack", "lunch", "evening_snack", "dinner")}
+    return {**meals, "daily_totals": {"calories": calories, "protein_g": None}}
+
+
+def test_critic_does_not_crash_on_unresolved_totals(monkeypatch):
+    import asyncio
+    from backend.services import llm_service
+    from backend.services.quality_control_service import critique_meal_plan
+
+    async def fake(*args, **kwargs):
+        return {"score": 9, "missing_requirements": [], "suggested_edits": []}
+
+    monkeypatch.setattr(llm_service, "generate_json", fake)
+    report = asyncio.run(critique_meal_plan(_critic_day(None), {"calories": 1800}, []))
+    assert any("energy is unknown" in m for m in report.missing_requirements)
+
+
+def test_critic_failure_is_not_a_pass(monkeypatch):
+    import asyncio
+    from backend.services import llm_service
+    from backend.services.quality_control_service import PASS_SCORE, critique_meal_plan
+
+    async def broken(*args, **kwargs):
+        raise RuntimeError("provider down")
+
+    monkeypatch.setattr(llm_service, "generate_json", broken)
+    report = asyncio.run(critique_meal_plan(_critic_day(1800), {"calories": 1800}, []))
+    assert report.llm_verified is False
+    assert report.score < PASS_SCORE
+
+
+def test_critic_is_told_the_constraints(monkeypatch):
+    import asyncio
+    from backend.services import llm_service
+    from backend.services.quality_control_service import critique_meal_plan
+
+    seen = {}
+
+    async def fake(prompt, **kwargs):
+        seen["prompt"] = prompt
+        return {"score": 9}
+
+    monkeypatch.setattr(llm_service, "generate_json", fake)
+    asyncio.run(critique_meal_plan(_critic_day(1800), {"calories": 1800}, [],
+                                   {"never_serve": ["peanut"], "conditions": ["CKD"]}))
+    assert "peanut" in seen["prompt"] and "CKD" in seen["prompt"]
