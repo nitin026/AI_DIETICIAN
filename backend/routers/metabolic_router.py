@@ -131,16 +131,23 @@ async def risk_assessment_endpoint(request: RiskAssessmentRequest) -> dict[str, 
 
 
 @router.post("/swap-dish")
-async def swap_dish_endpoint(request: MealSwapRequest) -> dict[str, Any]:
+async def swap_dish_endpoint(
+    request: MealSwapRequest,
+    auth_id: str = Depends(current_user_id),
+) -> dict[str, Any]:
     """
     Returns 3 tailored alternative Indian dishes matching calories, protein, and dietary preferences.
+    Screened against the caller's saved allergies, diet and conditions.
     """
+    from backend.services.user_exclusions import exclusions_for_user
+
     alternatives = find_meal_swaps(
         current_dish_name=request.current_dish_name,
         meal_slot=request.meal_slot,
         target_calories=request.target_calories,
         dietary_preference=request.dietary_preference,
         regional_cuisine=request.regional_cuisine,
+        exclusions=exclusions_for_user(auth_id, diet_override=request.dietary_preference),
     )
     return {
         "current_dish": request.current_dish_name,

@@ -23,6 +23,7 @@ import re
 from typing import Any
 
 from loguru import logger
+from backend.services.food_ontology import build_exclusions, nutrition_diet
 from backend.services.conditions import (
     DIABETES, DYSLIPIDAEMIA, HIGH_TG, HYPERTENSION, INSULIN_RESISTANCE, NAFLD, PREDIABETES,
     parse_conditions,
@@ -764,6 +765,7 @@ def find_meal_swaps(
     target_calories: float,
     dietary_preference: str = "vegetarian",
     regional_cuisine: str = "pan_indian",
+    exclusions=None,
 ) -> list[dict[str, Any]]:
     """
     Finds 3 macro-compatible, culinary-authentic swap alternatives for any meal slot.
@@ -778,16 +780,26 @@ def find_meal_swaps(
     elif "dinner" in clean_slot:
         clean_slot = "dinner"
 
-    diet = dietary_preference.lower()
+    # Jain, sattvic, halal and pescatarian map onto the four diets the swap
+    # table is tagged with; their extra rules come from `exclusions`.
+    diet = nutrition_diet(dietary_preference.lower())
     norm_current = current_dish_name.lower().strip()
+    if exclusions is None:
+        exclusions = build_exclusions(diet=dietary_preference.lower())
+
+    def eligible(dish: dict) -> bool:
+        if norm_current and (norm_current in dish["name"].lower() or dish["name"].lower() in norm_current):
+            return False
+        if diet not in dish["diet"]:
+            return False
+        # Allergies, dislikes, diet, fasting and condition rules, as for the
+        # meal plan. Swaps used to see none of these, so a nut allergy could
+        # be swapped onto walnuts and restricted CKD onto chana and soya.
+        return exclusions.first_violation(dish["name"], dish["ingredients"]) is None
 
     candidates = []
     for dish in MEAL_SWAP_DATABASE:
-        if dish["slot"] != clean_slot:
-            continue
-        if norm_current and (norm_current in dish["name"].lower() or dish["name"].lower() in norm_current):
-            continue
-        if diet not in dish["diet"]:
+        if dish["slot"] != clean_slot or not eligible(dish):
             continue
 
         # Score candidate based on calorie closeness
@@ -801,9 +813,28 @@ def find_meal_swaps(
     if len(selected) < 3:
         alt_slot = "dinner" if clean_slot == "lunch" else "lunch" if clean_slot == "dinner" else clean_slot
         for dish in MEAL_SWAP_DATABASE:
-            if dish["slot"] in (clean_slot, alt_slot) and dish not in selected and diet in dish["diet"]:
+            if dish["slot"] in (clean_slot, alt_slot) and dish not in selected and eligible(dish):
                 selected.append(dish)
                 if len(selected) == 3:
                     break
 
-    return selected
+    # The table's calories and macros were typed in by hand. Portion each
+    # alternative to the slot's energy target from the composition table
+    # instead, as the meal planner does, so a swap reports what it contains.
+    from backend.services.food_composition import estimate_meal_nutrition
+
+    results = []
+    for dish in selected:
+        dish = dict(dish)
+        computed = estimate_meal_nutrition(dish["ingredients"], target_calories)
+        if computed.calories is not None:
+            dish.update(
+                calories=computed.calories, protein_g=computed.protein_g,
+                carbs_g=computed.carbs_g, fat_g=computed.fat_g, fiber_g=computed.fiber_g,
+                portions_g=computed.portions, household_measures=computed.household,
+                nutrition_confidence=computed.confidence,
+            )
+        else:
+            dish["nutrition_confidence"] = "unavailable"
+        results.append(dish)
+    return results

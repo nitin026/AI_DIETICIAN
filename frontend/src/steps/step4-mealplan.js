@@ -468,12 +468,18 @@ async function openSwapModal(slot, meal, day, onSwapCompleted) {
   const listContainer = backdrop.querySelector('#swapAlternativesList');
 
   try {
+    // Field names match SwapMealRequest. The old `day`/`slot`/`diet_type`
+    // were dropped by the backend, so every swap was a 450 kcal vegetarian
+    // lunch. Allergies and conditions are read from the saved profile on the
+    // server, not sent from here.
     const res = await postJSON('/generate-meal-plan/swap-meal', {
       user_id: state.userId,
-      day: day.day || 'Day',
-      slot: slot.key,
-      current_dish: meal.name || meal.dish || '',
-      diet_type: state.preferenceProfile?.diet_type || 'Vegetarian'
+      day_name: day.day || 'Monday',
+      meal_slot: slot.key,
+      current_dish_name: meal.name || meal.dish || '',
+      target_calories: Number(meal.calories) > 0 ? Number(meal.calories) : 400,
+      dietary_preference: state.preferenceProfile?.dietary_preference || 'vegetarian',
+      regional_cuisine: state.preferenceProfile?.regional_cuisine || 'pan_indian',
     });
 
     const alternatives = res?.alternatives || [];
@@ -516,9 +522,16 @@ async function openSwapModal(slot, meal, day, onSwapCompleted) {
         meal.protein_g = alt.protein_g;
         meal.carbs_g = alt.carbs_g;
         meal.fat_g = alt.fat_g;
-        if (alt.ingredients && alt.ingredients.length) {
-          meal.ingredients = alt.ingredients;
-        }
+        meal.fiber_g = alt.fiber_g;
+        // Take the server's portions with the new ingredients; keeping the old
+        // dish's portions_g would describe food that is no longer on the plate.
+        meal.ingredients = alt.ingredients || [];
+        meal.portions_g = alt.portions_g || {};
+        meal.household_measures = alt.household_measures || {};
+        meal.nutrition_confidence = alt.nutrition_confidence || 'estimated';
+        meal.swapped = true;
+        // The grocery list was built from the old ingredients.
+        state.groceryResponse = null;
         toast.success(`Swapped dish with ${dishTitle}!`);
         close();
         if (typeof onSwapCompleted === 'function') onSwapCompleted();

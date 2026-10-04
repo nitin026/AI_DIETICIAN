@@ -136,19 +136,29 @@ async def cancel_meal_plan_job(
     return {"job_id": job_id, "status": "cancelled"}
 
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field
 from typing import Optional
 from backend.services.metabolic_service import find_meal_swaps
 from backend.services.storage_service import storage
+from backend.services.user_exclusions import exclusions_for_user, saved_profiles
 
 
 class SwapMealRequest(BaseModel):
+    """
+    The frontend sent `day`, `slot`, `current_dish` and `diet_type`; this model
+    expected other names, so every swap silently became "vegetarian lunch,
+    450 kcal". Both spellings are accepted now. Allergies and conditions are
+    not taken from the request at all -- they come from the saved profile.
+    """
+
     user_id: Optional[str] = None
-    day_name: str = "Monday"
-    meal_slot: str = "lunch"
-    current_dish_name: str = ""
+    day_name: str = Field(default="Monday", validation_alias=AliasChoices("day_name", "day"))
+    meal_slot: str = Field(default="lunch", validation_alias=AliasChoices("meal_slot", "slot"))
+    current_dish_name: str = Field(default="", validation_alias=AliasChoices("current_dish_name", "current_dish"))
     target_calories: float = Field(default=450.0, ge=50)
-    dietary_preference: str = "vegetarian"
+    dietary_preference: Optional[str] = Field(
+        default=None, validation_alias=AliasChoices("dietary_preference", "diet_type")
+    )
     regional_cuisine: str = "pan_indian"
 
 
@@ -182,13 +192,14 @@ async def meal_recipe(
     arithmetic in llm_service). One dish on request is affordable; thirty-five
     dishes up front are not.
     """
-    assert_can_access(request.user_id, auth_id)
+    owner = assert_can_access(request.user_id, auth_id)
     return await generate_recipe_steps(
         dish_name=request.dish_name,
         ingredients=request.ingredients,
         portions_g=request.portions_g,
         cooking_skill=request.cooking_skill,
         regional_cuisine=request.regional_cuisine,
+        exclusions=exclusions_for_user(owner),
     )
 
 
@@ -200,13 +211,16 @@ async def swap_meal_slot(
     """
     Returns 3 tailored alternative Indian dishes matching calories, protein, and dietary preferences.
     """
-    assert_can_access(request.user_id, auth_id)
+    owner = assert_can_access(request.user_id, auth_id)
+    _, prefs = saved_profiles(owner)
+    diet = prefs.dietary_preference.value if prefs else (request.dietary_preference or "vegetarian")
     alternatives = find_meal_swaps(
         current_dish_name=request.current_dish_name,
         meal_slot=request.meal_slot,
         target_calories=request.target_calories,
-        dietary_preference=request.dietary_preference,
-        regional_cuisine=request.regional_cuisine,
+        dietary_preference=diet,
+        regional_cuisine=prefs.regional_cuisine if prefs else request.regional_cuisine,
+        exclusions=exclusions_for_user(owner, request.day_name, diet_override=diet),
     )
     return {
         "day_name": request.day_name,

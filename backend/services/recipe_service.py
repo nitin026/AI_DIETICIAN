@@ -101,6 +101,7 @@ async def generate_recipe_steps(
     portions_g: dict[str, float] | None = None,
     cooking_skill: str = "intermediate",
     regional_cuisine: str = "pan_indian",
+    exclusions=None,
 ) -> dict:
     """
     Steps for one dish, or an honest statement that none could be generated.
@@ -108,10 +109,32 @@ async def generate_recipe_steps(
     Never returns filler. If the model is unreachable the caller gets
     `available: false` and a reason, which the UI can show alongside the
     recipe-video link the plan already carries.
+
+    `exclusions` (the user's ExclusionSet) is checked three times: the dish
+    and its ingredients before anything is generated, the prompt names what
+    must not be added (the model used to be free to suggest a cashew garnish
+    to a nut-allergic user), and the generated steps are screened before
+    they are returned.
     """
+    if exclusions is not None:
+        violation = exclusions.first_violation(dish_name, ingredients)
+        if violation:
+            return {
+                "dish_name": dish_name,
+                "steps": [],
+                "available": False,
+                "reason": f"This dish contains {violation.term} ({violation.reason}), which you avoid.",
+            }
     prompt = build_recipe_prompt(
         dish_name, ingredients, portions_g or {}, cooking_skill, regional_cuisine
     )
+    if exclusions is not None and exclusions.terms:
+        avoid = sorted({rule[2] for rule in exclusions.rules if rule[3] in ("allergy", "diet", "fasting", "condition")})
+        if avoid:
+            prompt += (
+                "\nThe person must not eat: " + ", ".join(avoid)
+                + ". Do not add, garnish with or suggest any of these."
+            )
     try:
         raw = await llm_service.generate(prompt, system=RECIPE_SYSTEM, task="chat")
     except Exception as exc:
@@ -127,6 +150,16 @@ async def generate_recipe_steps(
         }
 
     steps = parse_steps(raw)
+    if exclusions is not None:
+        unsafe = [step for step in steps if exclusions.first_violation(step)]
+        if unsafe:
+            logger.warning("Recipe for '{}' added an excluded food; withheld.", dish_name)
+            return {
+                "dish_name": dish_name,
+                "steps": [],
+                "available": False,
+                "reason": "The generated steps added an ingredient you avoid, so they were withheld.",
+            }
     if not steps:
         return {
             "dish_name": dish_name,

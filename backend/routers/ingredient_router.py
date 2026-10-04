@@ -11,13 +11,22 @@ agent = IngredientValidatorAgent()
 
 
 @router.post("", response_model=IngredientValidationResponse)
-async def validate_ingredients(request: IngredientValidationRequest) -> IngredientValidationResponse:
+async def validate_ingredients(
+    request: IngredientValidationRequest,
+    user_id: str = Depends(current_user_id),
+) -> IngredientValidationResponse:
     """
     Validate meal plan ingredients against the pantry.
     Returns a revised meal plan with substitutions and a grocery alert list.
+    Substitutes are screened against the caller's saved allergies, diet and conditions.
     """
+    from backend.services.nutrition_service import targets_for_saved_profile
+    from backend.services.storage_service import storage
+    from backend.services.user_exclusions import exclusions_for_user
+
     return await agent.validate(
         meal_plan=request.meal_plan,
         pantry=request.pantry_ingredients,
-        nutrient_targets={},   # pass targets for richer substitution context if available
+        nutrient_targets=targets_for_saved_profile(storage.get_profile(user_id)) or {},
+        exclusions=exclusions_for_user(user_id),
     )

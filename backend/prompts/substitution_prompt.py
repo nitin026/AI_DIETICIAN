@@ -19,9 +19,14 @@ def build_substitution_prompt(
     meal_context: dict,
     pantry: list[str],
     nutrient_targets: dict,
+    avoid: list[str] | None = None,
 ) -> str:
     pantry_str = ", ".join(pantry) if pantry else "empty pantry"
-    return f"""
+    avoid_block = (
+        "\n### Never Suggest\nThe person must not eat: " + ", ".join(avoid)
+        + ". A substitute containing any of these is unsafe.\n" if avoid else ""
+    )
+    return avoid_block + f"""
 ### Missing Ingredient
 "{missing_ingredient}"
 
