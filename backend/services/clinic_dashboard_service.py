@@ -76,12 +76,20 @@ def build_clinic_overview(user_ids: list[str] | None = None,
 
 
 def _discover_user_ids() -> list[str]:
-    ids = set()
-    for collection in ("communication_messages", "adherence_logs", "meal_feedback", "reminders"):
-        for item in storage.list_records(collection):
-            user_id = item.get("user_id")
-            if user_id:
-                ids.add(user_id)
+    """
+    Every patient with any activity (admin triage only). SELECT DISTINCT over
+    the tables, not the newest 500 rows of each: past that, patients whose
+    activity was older silently vanished from the roster.
+    """
+    from sqlalchemy import select, union
+
+    from backend.models.db_models import AdherenceLog, CommunicationMessage, MealFeedback, Reminder
+    from backend.services.database import SessionLocal
+
+    stmt = union(*(select(m.user_id).where(m.user_id.is_not(None))
+                   for m in (CommunicationMessage, AdherenceLog, MealFeedback, Reminder)))
+    with SessionLocal() as db:
+        ids = {row[0] for row in db.execute(stmt).all() if row[0]}
     # Empty means "no patients have recorded anything yet" — inventing a
     # "demo-user" row here made the dashboard look populated when it was not.
     return sorted(ids)

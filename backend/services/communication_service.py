@@ -1,7 +1,6 @@
 ﻿"""Communication workflow service for mock SMS, WhatsApp, voice, and in-app messages."""
 from __future__ import annotations
 
-from collections import Counter
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
@@ -104,24 +103,46 @@ def history(user_id: str) -> list[dict[str, Any]]:
 
 
 def metrics(user_id: str | None = None) -> dict[str, Any]:
-    records = storage.list_records("communication_messages", user_id)
-    by_channel = Counter(item.get("channel", "unknown") for item in records)
-    by_status = Counter(item.get("status", "unknown") for item in records)
-    by_intent = Counter(item.get("intent") or "none" for item in records if item.get("direction") == "inbound")
-    high_risk = [item for item in records if item.get("risk_level") == "high"]
-    outbound = [item for item in records if item.get("direction") == "outbound"]
-    inbound = [item for item in records if item.get("direction") == "inbound"]
-    reply_rate = round((len(inbound) / len(outbound)) * 100, 1) if outbound else 0.0
+    """Counts over every message in scope (SQL GROUP BY, not a 500-row sample)."""
+    from sqlalchemy import func, select
+
+    from backend.models.db_models import CommunicationMessage as CM
+    from backend.services.database import SessionLocal
+    from backend.services.storage_service import _model_to_dict
+
+    def scoped(stmt):
+        return stmt.where(CM.user_id == user_id) if user_id else stmt
+
+    def grouped(db, column, *conditions):
+        stmt = scoped(select(column, func.count()).group_by(column))
+        for condition in conditions:
+            stmt = stmt.where(condition)
+        return {(k if k is not None else "unknown"): n for k, n in db.execute(stmt).all()}
+
+    with SessionLocal() as db:
+        by_direction = grouped(db, CM.direction)
+        by_channel = grouped(db, CM.channel)
+        by_status = grouped(db, CM.status)
+        by_intent = grouped(db, func.coalesce(CM.intent, "none"), CM.direction == "inbound")
+        high_risk_count = db.execute(scoped(
+            select(func.count()).select_from(CM).where(CM.risk_level == "high"))).scalar_one()
+        latest = db.execute(scoped(select(CM).where(CM.risk_level == "high"))
+                            .order_by(CM.created_at.desc(), CM.id.desc()).limit(5)).scalars().all()
+        latest_high_risk = [_model_to_dict(row) for row in reversed(latest)]
+
+    outbound = by_direction.get("outbound", 0)
+    inbound = by_direction.get("inbound", 0)
+    reply_rate = round((inbound / outbound) * 100, 1) if outbound else 0.0
     return {
-        "total_messages": len(records),
-        "outbound_messages": len(outbound),
-        "inbound_messages": len(inbound),
+        "total_messages": sum(by_direction.values()),
+        "outbound_messages": outbound,
+        "inbound_messages": inbound,
         "reply_rate_percent": reply_rate,
-        "high_risk_count": len(high_risk),
-        "by_channel": dict(by_channel),
-        "by_status": dict(by_status),
-        "by_intent": dict(by_intent),
-        "latest_high_risk": high_risk[-5:],
+        "high_risk_count": high_risk_count,
+        "by_channel": by_channel,
+        "by_status": by_status,
+        "by_intent": by_intent,
+        "latest_high_risk": latest_high_risk,
     }
 
 
