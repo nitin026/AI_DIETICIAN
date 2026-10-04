@@ -86,13 +86,10 @@ export function renderDashboard(root, onNavigate) {
       };
 
       // 2. Gut Diversity data
-      const gut = rawGut || {
-        unique_plants_count: 24,
-        target_plants: 30,
-        diversity_score_pct: 80.0,
-        category_breakdown: { vegetables: 8, grains: 4, pulses: 4, fruits: 3, seeds_and_nuts: 3, herbs_and_spices: 2 },
-        unique_plants: ['Palak', 'Moong Dal', 'Brown Rice', 'Methi', 'Chia Seeds', 'Amla', 'Turmeric', 'Tomatoes']
-      };
+      // No invented fallback: a failed call or an empty log shows "not yet
+      // measured", never a sample week presented as the user's own.
+      const gut = rawGut || { status: 'not_assessed', unique_plants_count: null };
+      const gutAssessed = gut.status !== 'not_assessed' && Number.isFinite(gut.unique_plants_count);
 
       // 2. Ensure nutrient targets are loaded
       let targets = state.nutrientResponse?.daily_targets;
@@ -245,20 +242,20 @@ export function renderDashboard(root, onNavigate) {
                   <strong style="font-size:0.95rem;color:var(--text-heading);display:flex;align-items:center;gap:6px;">
                     <span>🌱</span> Gut Microbiome Diversity
                   </strong>
-                  <span style="font-size:0.75rem;color:var(--text-muted);">American Gut Project & ICMR 30-Plant Benchmark</span>
+                  <span style="font-size:0.75rem;color:var(--text-muted);">30 plant types a week (American Gut Project)</span>
                 </div>
-                <span class="badge ${(gut.unique_plants_count || 0) >= 25 ? 'badge-success' : 'badge-warning'}">
-                  ${(gut.unique_plants_count || 0) >= 30 ? 'Target Met' : `${Math.round(gut.diversity_percentage || gut.diversity_score_pct || 0)}%`}
+                <span class="badge ${!gutAssessed ? 'badge-muted' : gut.unique_plants_count >= 25 ? 'badge-success' : 'badge-warning'}">
+                  ${!gutAssessed ? 'Not yet measured' : gut.unique_plants_count >= 30 ? 'Target Met' : `${Math.round(gut.diversity_percentage || 0)}%`}
                 </span>
               </div>
 
               <div style="display:flex;align-items:baseline;gap:8px;margin:0.75rem 0 0.5rem;">
-                <span style="font-size:1.8rem;font-weight:800;color:var(--text-primary);">${gut.unique_plants_count || 0}</span>
-                <span style="font-size:0.95rem;color:var(--text-muted);">/ 30 distinct plants logged this week</span>
+                <span style="font-size:1.8rem;font-weight:800;color:var(--text-primary);">${gutAssessed ? gut.unique_plants_count : '—'}</span>
+                <span style="font-size:0.95rem;color:var(--text-muted);">${gutAssessed ? `/ 30 distinct plants (${escapeHtml(gut.source || 'this week')})` : 'Plan or log meals to see your plant variety'}</span>
               </div>
 
               <div style="width:100%;height:8px;background:var(--border-subtle);border-radius:var(--radius-pill);overflow:hidden;margin-bottom:0.75rem;">
-                <div style="width:${Math.min(100, Math.round(((gut.unique_plants_count || 0) / 30) * 100))}%;height:100%;background:#10b981;border-radius:var(--radius-pill);"></div>
+                <div style="width:${gutAssessed ? Math.min(100, Math.round((gut.unique_plants_count / 30) * 100)) : 0}%;height:100%;background:#10b981;border-radius:var(--radius-pill);"></div>
               </div>
 
               <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:0.75rem;">

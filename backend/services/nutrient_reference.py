@@ -233,14 +233,30 @@ def score_nutrient_adequacy(
     second one pass unmentioned: three times the iron target used to score
     100/100.
     """
-    intake = intake or targets
+    # No intake means no assessment. This used to read `intake or targets`
+    # and `intake.get(key, target)`, so a person who had logged nothing --
+    # or whose log lacked calcium -- was shown 100/100 "adequate". A score
+    # without a measurement is an invention; it is reported as such instead.
+    intake = intake or {}
     scores: dict[str, dict[str, Any]] = {}
 
     for key, target in targets.items():
         if not isinstance(target, (int, float)) or target <= 0:
             continue
-        actual = intake.get(key, target)
+        actual = intake.get(key)
         if not isinstance(actual, (int, float)):
+            entry = {
+                "target": round(float(target), 2),
+                "actual": None,
+                "unit": MICRONUTRIENT_UNITS.get(key, ""),
+                "score": None,
+                "status": "not_assessed",
+                "direction": "upper_limit" if key in UPPER_LIMIT_NUTRIENTS else "target",
+                "food_sources": FOOD_SOURCES.get(key, []),
+            }
+            if provenance and key in provenance:
+                entry["label"] = provenance[key].get("label", key)
+            scores[key] = entry
             continue
 
         if key in UPPER_LIMIT_NUTRIENTS:
@@ -303,7 +319,12 @@ def score_nutrient_adequacy(
             entry["modifiers"] = p.get("modifiers", [])
         scores[key] = entry
 
-    average = round(
-        sum(item["score"] for item in scores.values()) / max(len(scores), 1), 1
-    )
-    return {"overall_score": average, "nutrients": scores}
+    assessed = [item["score"] for item in scores.values() if item["score"] is not None]
+    average = round(sum(assessed) / len(assessed), 1) if assessed else None
+    return {
+        "overall_score": average,
+        "assessed": bool(assessed),
+        "assessed_count": len(assessed),
+        "nutrients": scores,
+        **({} if assessed else {"note": "No intake has been logged, so adequacy was not assessed."}),
+    }

@@ -311,3 +311,21 @@ def test_dialysis_needs_clinician_review():
 
 def test_healthy_adult_is_allowed():
     assert assess_profile(_profile()).action == "allow"
+
+
+# ── No fabricated scores (1.9) ──────────────────────────────────────────────
+
+def test_gut_diversity_does_not_count_non_plants():
+    from backend.services.metabolic_service import analyze_gut_plant_diversity
+    result = analyze_gut_plant_diversity(["salt", "oil", "sugar", "Paneer butter masala", "spinach"])
+    assert result["unique_plants_count"] == 1
+
+
+def test_gut_diversity_with_no_meals_is_not_assessed(auth_user):
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    user_id, headers = auth_user(client)
+    body = client.get(f"/api/metabolic/gut-diversity/{user_id}", headers=headers).json()
+    assert body["status"] == "not_assessed"
+    assert body["unique_plants_count"] is None

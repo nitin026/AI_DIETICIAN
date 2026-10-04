@@ -313,9 +313,15 @@ PLANT_TAXONOMY_MAP: dict[str, list[str]] = {
 def analyze_gut_plant_diversity(ingredients_list: list[str]) -> dict[str, Any]:
     """
     Computes unique plant biodiversity score across meals.
-    The benchmark (American Gut Project & ICMR-NIN diversity index) establishes that
-    individuals consuming >= 30 distinct plant foods weekly possess significantly higher
-    gut microbial diversity and short-chain fatty acid (SCFA) production.
+    The 30-plants-a-week benchmark comes from the American Gut Project
+    (McDonald D et al., mSystems 2018;3:e00031-18), an observational study:
+    people eating more than 30 plant types a week had more diverse gut
+    microbiota. It is a variety prompt, not a clinical target. (An "ICMR-NIN
+    diversity index" was cited here; no such index exists.)
+
+    Only recognised plant foods count. Anything unmatched used to be counted
+    as a vegetable, so "salt", "oil", "sugar" and whole dish names inflated
+    the score.
     """
     found_plants_by_category: dict[str, set[str]] = {cat: set() for cat in PLANT_TAXONOMY_MAP}
     all_identified_plants: set[str] = set()
@@ -323,20 +329,12 @@ def analyze_gut_plant_diversity(ingredients_list: list[str]) -> dict[str, Any]:
     normalized_ingredients = [item.strip().lower() for item in ingredients_list if item.strip()]
 
     for ingredient in normalized_ingredients:
-        matched = False
         for category, keywords in PLANT_TAXONOMY_MAP.items():
             for kw in keywords:
                 if re.search(rf"\b{re.escape(kw)}\b", ingredient):
                     found_plants_by_category[category].add(kw.title())
                     all_identified_plants.add(kw.title())
-                    matched = True
                     break
-        if not matched and len(ingredient) > 2:
-            # Check if it looks botanical (not dairy, oil, egg, or meat)
-            non_plant_terms = {"paneer", "curd", "dahi", "milk", "egg", "chicken", "fish", "mutton", "ghee", "butter"}
-            if not any(np in ingredient for np in non_plant_terms):
-                found_plants_by_category["vegetables"].add(ingredient.title())
-                all_identified_plants.add(ingredient.title())
 
     total_unique_count = len(all_identified_plants)
     target_count = 30
@@ -345,7 +343,7 @@ def analyze_gut_plant_diversity(ingredients_list: list[str]) -> dict[str, Any]:
     if total_unique_count >= 30:
         status_label = "Optimal Microbiome Diversity"
         badge_cls = "badge-success"
-        scfa_prediction = "High butyrate & acetate synthesis; elevated gut epithelial barrier resilience."
+        scfa_prediction = "Great variety -- this is the range associated with a more diverse gut microbiome."
     elif total_unique_count >= 20:
         status_label = "Moderate Diversity"
         badge_cls = "badge-warning"
@@ -353,7 +351,7 @@ def analyze_gut_plant_diversity(ingredients_list: list[str]) -> dict[str, Any]:
     else:
         status_label = "Low Plant Diversity"
         badge_cls = "badge-danger"
-        scfa_prediction = "Narrow bacterial species richness; susceptible to dysbiosis and sluggish motility."
+        scfa_prediction = "Fewer plant types than the 30-a-week benchmark; adding variety is an easy win."
 
     category_breakdown = {
         cat.replace("_", " ").title(): sorted(list(items))

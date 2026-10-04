@@ -98,14 +98,20 @@ async def gut_diversity_endpoint(
         if log.get("meal_name"):
             collected_ingredients.append(log["meal_name"])
 
-    # Fallback to standard baseline if no meals recorded yet
+    # Nothing planned or logged means nothing to score. A fixed list of 14
+    # "baseline" plants used to be scored here and shown as the user's own.
     if not collected_ingredients:
-        collected_ingredients = [
-            "oats", "almonds", "spinach", "moong dal", "atta", "methi", "tomato",
-            "onion", "brown rice", "turmeric", "cumin", "ginger", "cucumber", "lemon"
-        ]
+        return {
+            "status": "not_assessed",
+            "unique_plants_count": None,
+            "target_count": 30,
+            "message": "Plan or log some meals to see how many different plant foods you eat in a week.",
+        }
 
-    return analyze_gut_plant_diversity(collected_ingredients)
+    result = analyze_gut_plant_diversity(collected_ingredients)
+    result["status"] = "assessed"
+    result["source"] = "meal plan and meal log" if adherence else "meal plan (planned, not eaten)"
+    return result
 
 
 @router.post("/risk-assessment")

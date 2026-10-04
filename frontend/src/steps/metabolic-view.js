@@ -323,6 +323,12 @@ export function renderMetabolicLab(root) {
   async function loadGutDiversity() {
     try {
       const resp = await getJSON(`/api/metabolic/gut-diversity/${encodeURIComponent(state.userId)}`);
+      if (!resp || resp.status === 'not_assessed') {
+        wrapper.querySelector('#gutPlantCount').textContent = '—';
+        wrapper.querySelector('#gutBadgeSlot').innerHTML =
+          `<span class="badge badge-muted">${escapeHtml(resp?.message || 'Not yet measured')}</span>`;
+        return;
+      }
       wrapper.querySelector('#gutPlantCount').textContent = resp.unique_plants_count;
       wrapper.querySelector('#gutProgressBar').style.width = `${resp.diversity_percentage}%`;
       wrapper.querySelector('#gutBadgeSlot').innerHTML = `<span class="badge ${resp.badge_class}">${escapeHtml(resp.status_label)}</span>`;

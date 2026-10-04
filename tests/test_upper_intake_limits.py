@@ -294,3 +294,21 @@ def test_apply_upper_limit_is_idempotent():
     twice = apply_upper_limit(spec(weight_kg=300.0, height_cm=150.0), once)
     assert twice.value == once.value
     assert twice.capped_at_upper_limit == once.capped_at_upper_limit
+
+
+def test_no_intake_is_not_assessed_rather_than_perfect():
+    """No log used to score every nutrient 100/100 'adequate'."""
+    scored = score_nutrient_adequacy({"iron_mg": 25.0, "calcium_mg": 1000.0})
+    assert scored["overall_score"] is None
+    assert scored["assessed"] is False
+    assert scored["nutrients"]["iron_mg"]["status"] == "not_assessed"
+    assert scored["nutrients"]["iron_mg"]["score"] is None
+
+
+def test_a_nutrient_missing_from_the_log_is_not_counted_as_met():
+    scored = score_nutrient_adequacy(
+        {"iron_mg": 25.0, "calcium_mg": 1000.0}, {"iron_mg": 25.0}
+    )
+    assert scored["nutrients"]["calcium_mg"]["status"] == "not_assessed"
+    assert scored["overall_score"] == 100.0
+    assert scored["assessed_count"] == 1

@@ -25,15 +25,23 @@ async def analytics(
     adherence = adherence_summary(adherence_records)
     preference_memory = build_preference_memory(feedback)
     targets = request.daily_targets or {}
-    adequacy = score_nutrient_adequacy(targets, request.nutrient_intake or targets)
+    # Score only what was measured. Passing the targets as the intake made
+    # every nutrient 100/100, and that fabricated 100 was 55% of the
+    # health score.
+    adequacy = score_nutrient_adequacy(targets, request.nutrient_intake)
 
-    nutrient_score = adequacy.get("overall_score", 0)
+    nutrient_score = adequacy.get("overall_score")
     adherence_score = adherence.get("average_score", 0)
-    health_score = round((nutrient_score * 0.55) + (adherence_score * 0.45), 1)
+    if nutrient_score is None:
+        health_score = round(adherence_score, 1)
+    else:
+        health_score = round((nutrient_score * 0.55) + (adherence_score * 0.45), 1)
     risk = "low" if adherence_score >= 75 else "medium" if adherence_score >= 45 else "high"
 
     insights = []
-    if adequacy.get("overall_score", 0) < 75:
+    if nutrient_score is None:
+        insights.append("Log what you eat to see how your vitamins and minerals compare with your targets.")
+    elif nutrient_score < 75:
         insights.append("Several micronutrient targets need attention; add diverse vegetables, pulses, dairy/fortified foods, nuts, and seeds.")
     if adherence.get("skipped_meals", 0) > adherence.get("completed_meals", 0):
         insights.append("Skipped meals are becoming frequent; plan lower-effort backup meals and snacks.")

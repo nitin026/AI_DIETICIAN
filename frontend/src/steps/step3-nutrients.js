@@ -223,7 +223,11 @@ export function renderNutrients(root) {
       'potassium_mg'];
     const labels = [], values = [];
     priority.forEach((k) => {
-      if (adequacy[k]) { labels.push(LABELS[k] || k); values.push(adequacy[k].score); }
+      // Unassessed nutrients (nothing logged) have a null score; plotting
+      // them would draw a zero the user never measured.
+      if (adequacy[k] && Number.isFinite(adequacy[k].score)) {
+        labels.push(LABELS[k] || k); values.push(adequacy[k].score);
+      }
     });
     if (!labels.length) return;
 
