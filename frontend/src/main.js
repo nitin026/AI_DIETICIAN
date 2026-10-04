@@ -447,6 +447,15 @@ function initHeaderControls() {
   if (!host) return;
   host.innerHTML = '';
 
+  const sizeBtn = document.createElement('button');
+  sizeBtn.type = 'button';
+  sizeBtn.className = 'icon-btn';
+  sizeBtn.textContent = 'A+';
+  sizeBtn.title = 'Change text size';
+  sizeBtn.setAttribute('aria-label', 'Change text size');
+  sizeBtn.addEventListener('click', cycleTextSize);
+  host.appendChild(sizeBtn);
+
   // 1. Demo persona switcher — only where the deployment enables demos. It was
   //    shown to everyone, and one click replaced a real user's session with a
   //    seeded account. Added asynchronously so the header never waits on it.
@@ -599,6 +608,35 @@ function updateConnectionBanner() {
   banner.hidden = !offline;
   const text = document.getElementById('offlineText');
   if (text) text.textContent = t('common.offline');
+}
+
+/* ── Charts, offline shell, text size ──────────────────────────────── */
+
+// Pages with charts are redrawn once Plotly has loaded in the background.
+const CHART_STEPS = new Set([0, 3, 7, 8, 9, 11, 12]);
+window.addEventListener('plotly-ready', () => {
+  if (CHART_STEPS.has(state.step) && isAuthenticated()) renderCurrentStep();
+});
+
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker not registered:', err));
+}
+
+// Larger text for people who need it (many users read on small phones;
+// older users especially). Remembered per device.
+const TEXT_SIZES = ['100%', '112.5%', '125%'];
+const TEXT_SIZE_KEY = 'aiDietitian.textSize';
+function applyTextSize(index) {
+  const i = Math.max(0, Math.min(TEXT_SIZES.length - 1, index));
+  document.documentElement.style.fontSize = TEXT_SIZES[i];
+  try { localStorage.setItem(TEXT_SIZE_KEY, String(i)); } catch { /* private mode */ }
+  return i;
+}
+let textSizeIndex = (() => {
+  try { return applyTextSize(Number(localStorage.getItem(TEXT_SIZE_KEY) || 0)); } catch { return 0; }
+})();
+export function cycleTextSize() {
+  textSizeIndex = applyTextSize((textSizeIndex + 1) % TEXT_SIZES.length);
 }
 
 window.addEventListener('online', updateConnectionBanner);

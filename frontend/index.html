@@ -14,7 +14,14 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Sora:wght@600;700;800&display=swap" rel="stylesheet" />
 
   <link rel="stylesheet" href="assets/css/custom_theme.css" />
-  <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" href="assets/icons/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="assets/icons/icon.svg" />
+  <!-- Plotly is ~3.5 MB. It used to load render-blocking in <head>, so on 2G/3G
+       nothing appeared for seconds. It now loads in the background and chart
+       pages redraw when it arrives (see 'plotly-ready' in main.js). -->
+  <script async src="https://cdn.plot.ly/plotly-2.27.0.min.js"
+          onload="window.dispatchEvent(new Event('plotly-ready'))"></script>
 </head>
 <body>
 
@@ -24,7 +31,7 @@
        the normal case for many users here, so this is a first-class state. -->
   <div class="offline-banner" id="offlineBanner" role="status" hidden>
     <span aria-hidden="true">📡</span>
-    <span id="offlineText">You are offline. Your answers are saved and will send when you reconnect.</span>
+    <span id="offlineText">You are offline. Anything you submit now will not be sent.</span>
   </div>
 
   <!-- Top bar: always visible, carries the mobile menu button and the

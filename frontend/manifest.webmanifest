@@ -1,0 +1,14 @@
+{
+  "name": "AI Dietitian — Indian nutrition",
+  "short_name": "AI Dietitian",
+  "description": "Personalised Indian nutrition targets, meal plans and food logging based on ICMR-NIN guidelines.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8faf8",
+  "theme_color": "#15803d",
+  "lang": "en-IN",
+  "icons": [
+    { "src": "assets/icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

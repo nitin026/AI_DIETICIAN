@@ -217,7 +217,7 @@ export function renderDashboard(root, onNavigate) {
               </div>
               <div style="display:flex;justify-content:space-between;font-size:0.85rem;color:var(--text-secondary);border-top:1px dashed var(--border-subtle);padding-top:0.5rem;">
                 <span>Target: <strong>${tCarb} g</strong></span>
-                <span>Remaining: <strong style="color:#f59e0b;">${rCarb} g</strong></span>
+                <span>Remaining: <strong style="color:#b45309;">${rCarb} g</strong></span>
               </div>
             </div>
 
