@@ -39,8 +39,8 @@ loguru==0.7.2
 orjson==3.10.3
 SQLAlchemy==2.0.31
 alembic==1.13.2
-# PostgreSQL driver — install in production; SQLite needs nothing extra.
-# psycopg[binary]==3.2.1
+# PostgreSQL driver: required in production (SQLite is refused when APP_ENV=prod).
+psycopg[binary]==3.2.1
 
 # ── YouTube Search ───────────────────────────────────────────────
 youtube-search-python==1.6.6

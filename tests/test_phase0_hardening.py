@@ -21,6 +21,7 @@ from backend.services.auth_service import decode_access_token
 from backend.utils.logger import redact
 
 STRONG = "9f2c" * 16
+PG = "postgresql+psycopg://u:p@db:5432/dietitian"
 
 
 # ── JWT secret ──────────────────────────────────────────────────────────────
@@ -39,7 +40,8 @@ def test_insecure_jwt_secrets_refuse_to_start(secret):
 
 def test_strong_secret_is_accepted():
     Settings(
-        _env_file=None, jwt_secret_key=STRONG, app_env="prod", enable_demo_personas=False
+        _env_file=None, jwt_secret_key=STRONG, app_env="prod", enable_demo_personas=False,
+        database_url=PG,
     ).require_secure_settings()
 
 
@@ -55,7 +57,8 @@ def test_dev_override_only_works_in_dev():
 
 def test_production_refuses_demo_personas():
     settings = Settings(
-        _env_file=None, jwt_secret_key=STRONG, app_env="prod", enable_demo_personas=True
+        _env_file=None, jwt_secret_key=STRONG, app_env="prod", enable_demo_personas=True,
+        database_url=PG,
     )
     with pytest.raises(RuntimeError, match="DEMO"):
         settings.require_secure_settings()

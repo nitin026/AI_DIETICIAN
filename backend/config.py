@@ -195,6 +195,11 @@ class Settings(BaseSettings):
                 "and set JWT_SECRET_KEY. For throwaway local runs only, "
                 "APP_ENV=dev with ALLOW_INSECURE_DEV_SECRET=1 skips this check."
             )
+        if self.is_production and self.database_url.startswith("sqlite"):
+            raise RuntimeError(
+                "SQLite is for development. Set DATABASE_URL to PostgreSQL when APP_ENV=prod "
+                "(one writer at a time, no point-in-time recovery, file on the app server)."
+            )
         if self.is_production and self.enable_demo_personas:
             raise RuntimeError(
                 "ENABLE_DEMO_PERSONAS must be off when APP_ENV=prod: the demo "

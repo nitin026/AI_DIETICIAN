@@ -101,7 +101,7 @@ AI_Nutrient_2/
 |-- alembic/                       # Database migrations (env.py + versions/)
 |-- alembic.ini
 |-- docs/
-|   `-- database_migration.sql     # Legacy schema reference
+|   `-- PROCESSORS.md              # Third parties that receive data, and what
 |-- rag/
 |   `-- vector_store/              # FAISS index files
 |-- logs/
