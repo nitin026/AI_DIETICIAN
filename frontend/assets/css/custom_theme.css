@@ -1134,6 +1134,21 @@ input[type="checkbox"], input[type="radio"] {
   border: 1px solid var(--border-subtle);
   border-bottom-left-radius: 5px;
 }
+/* An emergency or crisis reply from the red-flag screen: unmistakable. */
+.chat-bubble.assistant.red-flag {
+  border: 2px solid var(--danger, #b91c1c);
+  background: var(--danger-bg, #fef2f2);
+  font-weight: 600;
+}
+.chat-sources {
+  margin-top: 0.5rem;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.chat-sources ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
 
 .chat-input-bar {
   display: flex;

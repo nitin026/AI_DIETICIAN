@@ -189,7 +189,10 @@ def retrieve(query: str, k: int | None = None) -> List[dict]:
     try:
         candidates = _hybrid_candidates(normalized_query, dense_k=10, sparse_k=10)
         passages = _rerank(normalized_query, candidates, k=min(k, 4))
-        if passages:
+        if candidates:
+            # An empty result here means the reranker judged every candidate
+            # irrelevant. That is an answer, not a failure: falling through to
+            # the unranked dense search would re-inject the passages it rejected.
             logger.debug("Hybrid RAG retrieved {} passages for query: '{}'", len(passages), normalized_query[:80])
             return passages
     except Exception as exc:
@@ -198,7 +201,7 @@ def retrieve(query: str, k: int | None = None) -> List[dict]:
     try:
         store = _dense_store()
         docs = store.similarity_search(normalized_query, k=k)
-        passages = [{"text": d.page_content, "page": d.metadata.get("page", 0)} for d in docs]
+        passages = [_passage(d.page_content, d.metadata) for d in docs]
         logger.debug("RAG retrieved {} passages for query: '{}'", len(passages), normalized_query[:80])
         return passages
     except Exception:
@@ -224,7 +227,7 @@ def _hybrid_candidates(query: str, dense_k: int = 10, sparse_k: int = 10) -> lis
         for doc in store.similarity_search(query, k=dense_k):
             text = doc.page_content
             if text not in seen:
-                candidates.append({"text": text, "page": doc.metadata.get("page", 0)})
+                candidates.append(_passage(text, doc.metadata))
                 seen.add(text)
     except Exception:
         pass  # _dense_store has already recorded and announced this.
@@ -238,9 +241,8 @@ def _hybrid_candidates(query: str, dense_k: int = 10, sparse_k: int = 10) -> lis
         for idx in ranked:
             text = bm25_payload["texts"][idx]
             metadata = bm25_payload.get("metadatas", [])
-            page = metadata[idx].get("page", 0) if idx < len(metadata) else 0
             if text not in seen:
-                candidates.append({"text": text, "page": page})
+                candidates.append(_passage(text, metadata[idx] if idx < len(metadata) else {}))
                 seen.add(text)
     except Exception as exc:
         _record_failure("sparse", exc)
@@ -263,7 +265,31 @@ def _dense_store():
         raise
 
 
+def _passage(text: str, metadata: dict) -> dict:
+    """
+    A retrieved passage with what a citation needs. Indexes built before the
+    October 2026 ingest carry only PyPDFLoader's 0-based `page`, shown to
+    users as "Page 0"; `page_number` is 1-based.
+    """
+    metadata = metadata or {}
+    page = metadata.get("page_number")
+    if page is None:
+        page = int(metadata.get("page", 0) or 0) + 1
+    return {
+        "text": text,
+        "page": page,
+        "source_title": metadata.get("source_title") or "ICMR-NIN Dietary Guidelines for Indians 2024",
+    }
+
+
 def _rerank(query: str, candidates: list[dict], k: int) -> list[dict]:
+    """
+    Order candidates by cross-encoder relevance and drop those below
+    `rerank_min_score`. The top k used to be returned whatever their score,
+    so an unrelated passage was always injected into the prompt; now a query
+    with nothing relevant in the guidelines gets no passages, and the prompt
+    says so.
+    """
     if not candidates:
         return []
     reranker = _load_cross_encoder()
@@ -272,7 +298,9 @@ def _rerank(query: str, candidates: list[dict], k: int) -> list[dict]:
     try:
         scores = reranker.predict([(query, c["text"]) for c in candidates])
         ranked = sorted(zip(candidates, scores), key=lambda item: float(item[1]), reverse=True)
-        return [c for c, _ in ranked[:k]]
+        floor = float(getattr(settings, "rerank_min_score", -4.0))
+        return [{**c, "score": round(float(score), 2)}
+                for c, score in ranked[:k] if float(score) >= floor]
     except Exception as exc:
         logger.warning("Cross-encoder reranking failed ({}); using first-stage order.", exc)
         return candidates[:k]

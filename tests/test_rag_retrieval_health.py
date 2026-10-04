@@ -184,7 +184,8 @@ def test_retrieve_still_works_on_the_sparse_arm_alone(monkeypatch):
     })
 
     passages = retriever.retrieve("protein pulses")
-    assert passages and passages[0]["page"] == 12
+    # Stored 0-based by PyPDFLoader; shown 1-based since the October 2026 ingest.
+    assert passages and passages[0]["page"] == 13
 
 
 class _StubBM25:
@@ -195,7 +196,8 @@ class _StubBM25:
 # ── Ingestion must not call a half-built index a success ─────────────────────
 
 def test_partial_ingestion_reports_failure(monkeypatch):
-    monkeypatch.setattr(ingest_module, "load_and_split_pdf", lambda path: ["chunk"])
+    monkeypatch.setattr(ingest_module, "load_and_split_pdf", lambda path, title=None: ["chunk"])
+    monkeypatch.setattr(ingest_module, "write_manifest", lambda chunks: None)
     monkeypatch.setattr(ingest_module, "build_bm25_store", lambda chunks: None)
     monkeypatch.setattr(
         ingest_module, "get_embeddings",
@@ -205,9 +207,53 @@ def test_partial_ingestion_reports_failure(monkeypatch):
 
 
 def test_complete_ingestion_reports_success(monkeypatch):
-    monkeypatch.setattr(ingest_module, "load_and_split_pdf", lambda path: ["chunk"])
+    monkeypatch.setattr(ingest_module, "load_and_split_pdf", lambda path, title=None: ["chunk"])
+    monkeypatch.setattr(ingest_module, "write_manifest", lambda chunks: None)
     monkeypatch.setattr(ingest_module, "build_bm25_store", lambda chunks: None)
     monkeypatch.setattr(ingest_module, "get_embeddings", lambda: object())
     monkeypatch.setattr(ingest_module, "build_faiss_store", lambda chunks, emb: None)
     monkeypatch.setattr(ingest_module.settings, "vector_store_type", "faiss")
     assert ingest_module.ingest() is True
+
+
+# ── Phase 3.6: citations, thresholds, sources ───────────────────────────────
+
+def test_passages_carry_a_one_based_page_and_a_source_title():
+    from backend.rag.retriever import _passage
+    legacy = _passage("text", {"page": 0})
+    assert legacy["page"] == 1
+    current = _passage("text", {"page": 4, "page_number": 5,
+                                "source_title": "ICMR-NIN Nutrient Requirements for Indians 2020"})
+    assert current["page"] == 5 and "2020" in current["source_title"]
+
+
+def test_irrelevant_passages_are_dropped_by_the_reranker(monkeypatch):
+    from backend.rag import retriever
+
+    class FakeReranker:
+        def predict(self, pairs):
+            return [6.0 if "protein" in text else -9.0 for _, text in pairs]
+
+    monkeypatch.setattr(retriever, "_load_cross_encoder", lambda: FakeReranker())
+    kept = retriever._rerank("protein", [{"text": "protein 0.83 g/kg"}, {"text": "map of Paris"}], k=4)
+    assert [p["text"] for p in kept] == ["protein 0.83 g/kg"]
+    assert kept[0]["score"] == 6.0
+
+
+def test_nothing_relevant_returns_nothing(monkeypatch):
+    from backend.rag import retriever
+
+    class RejectAll:
+        def predict(self, pairs):
+            return [-10.0] * len(pairs)
+
+    monkeypatch.setattr(retriever, "_load_cross_encoder", lambda: RejectAll())
+    monkeypatch.setattr(retriever, "_hybrid_candidates", lambda q, **k: [{"text": "x", "page": 1}])
+    assert retriever.retrieve("what is the capital of France") == []
+
+
+def test_both_icmr_documents_are_configured_sources():
+    from backend.rag.ingest import configured_sources
+    titles = [title for _, title in configured_sources()]
+    assert any("Dietary Guidelines" in t for t in titles)
+    assert any("Nutrient Requirements" in t for t in titles)

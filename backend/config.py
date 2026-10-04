@@ -52,9 +52,23 @@ class Settings(BaseSettings):
     vector_store_type: str = "faiss"            # "faiss" | "chroma"
     vector_store_path: str = "./rag/vector_store"
     pdf_path: str = "./data/Dietary_Guidelines_ICMR_NIN.pdf"
-    chunk_size: int = 512
-    chunk_overlap: int = 64
+    #: Documents indexed for retrieval, as "path|title" pairs separated by ";".
+    #: The Dietary Guidelines alone could not ground questions about the
+    #: requirements themselves (EAR/RDA, protein per kg, energy by activity).
+    rag_sources: str = (
+        "./data/Dietary_Guidelines_ICMR_NIN.pdf|ICMR-NIN Dietary Guidelines for Indians 2024;"
+        "./data/ICMR 2020 nutrient requirements.pdf|ICMR-NIN Nutrient Requirements for Indians 2020"
+    )
+    #: ~300 tokens. 512 characters (~100 tokens) split sentences and tables
+    #: mid-way; much larger chunks would not fit four passages into a
+    #: free-tier token budget.
+    chunk_size: int = 1200
+    chunk_overlap: int = 150
     top_k_retrieval: int = 5
+    #: Cross-encoder (ms-marco) logit below which a passage is treated as
+    #: irrelevant and not given to the model. Without a floor the top four
+    #: were always injected, relevant or not.
+    rerank_min_score: float = -4.0
 
     # â”€â”€ FastAPI Server â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     api_host: str = "0.0.0.0"

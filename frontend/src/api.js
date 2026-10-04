@@ -246,6 +246,60 @@ export async function postFileWithData(endpoint, file, field, data, opts = {}) {
 }
 
 /** GET JSON from an endpoint. Returns parsed JSON or null. */
+/**
+ * POST to a server-sent-events endpoint and hand each event to `onEvent`.
+ *
+ * Used by the coach chat. /chat waits for the whole answer, which on a slow
+ * mobile connection meant a long blank wait; /chat/stream sends the reply as
+ * the model writes it. Events: meta, delta {text}, replace {text}, error,
+ * done {message_id, sources}. Resolves true when a `done` event arrived.
+ */
+export async function postStream(endpoint, body, onEvent, opts = {}) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), opts.timeout ?? DEFAULT_TIMEOUT);
+  try {
+    const res = await fetch(`${BASE_URL}${endpoint}`, {
+      method: 'POST',
+      headers: sessionHeaders({ 'Content-Type': 'application/json', Accept: 'text/event-stream' }),
+      body: JSON.stringify(body),
+      credentials: CROSS_ORIGIN_API ? 'include' : 'same-origin',
+      signal: controller.signal,
+    });
+    if (!res.ok || !res.body) throw await toHttpError(res);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finished = false;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let cut;
+      while ((cut = buffer.indexOf('\n\n')) !== -1) {
+        const frame = buffer.slice(0, cut);
+        buffer = buffer.slice(cut + 2);
+        let event = 'message';
+        const data = [];
+        frame.split('\n').forEach((line) => {
+          if (line.startsWith('event:')) event = line.slice(6).trim();
+          else if (line.startsWith('data:')) data.push(line.slice(5).trimStart());
+        });
+        if (!data.length) continue;
+        let payload;
+        try { payload = JSON.parse(data.join('\n')); } catch { continue; }
+        if (event === 'done') finished = true;
+        onEvent(event, payload);
+      }
+    }
+    return finished;
+  } catch (err) {
+    reportFailure(endpoint, err, { timeout: opts.timeout ?? DEFAULT_TIMEOUT, silent: opts.silent });
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function getJSON(endpoint, opts = {}) {
   return request(endpoint, { method: 'GET' }, opts);
 }

@@ -1,15 +1,25 @@
 """
 rag/ingest.py
-One-time ingestion of the ICMR-NIN PDF into dense FAISS and sparse BM25 indexes.
+One-time ingestion of the ICMR-NIN source documents into dense FAISS and
+sparse BM25 indexes.
 
 Usage:
     python -m backend.rag.ingest
+
+Sources come from Settings.rag_sources ("path|title;path|title"). Each chunk
+carries `source_title` and a 1-based `page_number`, so an answer can cite
+"ICMR-NIN Dietary Guidelines for Indians 2024, page 49" -- PyPDFLoader's
+`page` is 0-based and was shown to users as "Page 0". A manifest records how
+the index was built, so a later change of embedding model or chunking is
+detected instead of silently mixing vectors.
 """
 from __future__ import annotations
 
+import json
 import os
 import pickle
 import re
+from datetime import datetime, timezone
 from pathlib import Path
 
 try:
@@ -24,24 +34,47 @@ from backend.config import get_settings
 
 settings = get_settings()
 
+MANIFEST = "manifest.json"
 
-def load_and_split_pdf(pdf_path: str) -> list:
-    """Load PDF and split into overlapping chunks."""
+
+def configured_sources() -> list[tuple[str, str]]:
+    """[(path, title)] from Settings.rag_sources, falling back to pdf_path."""
+    sources = []
+    for entry in (settings.rag_sources or "").split(";"):
+        if not entry.strip():
+            continue
+        path, _, title = entry.partition("|")
+        sources.append((path.strip(), title.strip() or Path(path.strip()).stem))
+    return sources or [(settings.pdf_path, "ICMR-NIN Dietary Guidelines for Indians")]
+
+
+def load_and_split_pdf(pdf_path: str, title: str | None = None) -> list:
+    """Load one PDF and split it into overlapping chunks with citation metadata."""
     if not Path(pdf_path).exists():
         raise FileNotFoundError(
-            f"PDF not found at '{pdf_path}'. "
-            "Please place 'Dietary_Guidelines_ICMR_NIN.pdf' in the data/ folder."
+            f"PDF not found at '{pdf_path}'. Place the ICMR-NIN source documents in the data/ folder."
         )
     logger.info("Loading PDF: {}", pdf_path)
-    loader = PyPDFLoader(pdf_path)
-    pages = loader.load()
+    pages = PyPDFLoader(pdf_path).load()
+    for page in pages:
+        page.metadata["source_title"] = title or Path(pdf_path).stem
+        page.metadata["page_number"] = int(page.metadata.get("page", 0)) + 1
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=settings.chunk_size,
         chunk_overlap=settings.chunk_overlap,
-        separators=["\n\n", "\n", ".", " "],
+        # Paragraphs, then lines, then sentences: tables are line-structured,
+        # so splitting on lines before sentences keeps rows together.
+        separators=["\n\n", "\n", ". ", " "],
     )
     chunks = splitter.split_documents(pages)
-    logger.info("Split into {} chunks", len(chunks))
+    logger.info("{}: {} pages -> {} chunks", title, len(pages), len(chunks))
+    return chunks
+
+
+def load_all_sources() -> list:
+    chunks = []
+    for path, title in configured_sources():
+        chunks.extend(load_and_split_pdf(path, title))
     return chunks
 
 
@@ -93,6 +126,20 @@ def build_chroma_store(chunks: list, embeddings: HuggingFaceEmbeddings) -> None:
     logger.info("ChromaDB persisted to {}", store_path)
 
 
+def write_manifest(chunks: list) -> None:
+    manifest = {
+        "built_at": datetime.now(timezone.utc).isoformat(),
+        "embedding_model": settings.embedding_model,
+        "chunk_size": settings.chunk_size,
+        "chunk_overlap": settings.chunk_overlap,
+        "sources": [{"path": path, "title": title} for path, title in configured_sources()],
+        "chunks": len(chunks),
+    }
+    path = Path(settings.vector_store_path) / MANIFEST
+    path.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    logger.info("Manifest written to {}", path)
+
+
 def ingest() -> bool:
     """
     Build both indexes. Returns True only if both were written.
@@ -103,7 +150,7 @@ def ingest() -> bool:
     downstream treated it as a failure, and retrieval quietly ran on one arm
     from then on. Half an index is not a complete ingestion.
     """
-    chunks = load_and_split_pdf(settings.pdf_path)
+    chunks = load_all_sources()
     build_bm25_store(chunks)
     try:
         embeddings = get_embeddings()
@@ -119,6 +166,7 @@ def ingest() -> bool:
             type(exc).__name__, exc, settings.embedding_model,
         )
         return False
+    write_manifest(chunks)
     logger.info("Ingestion complete: dense and sparse indexes written")
     return True
 

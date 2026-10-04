@@ -17,7 +17,7 @@
 //   * The reply is spoken in the language it was written in, detected
 //     server-side, so a Hindi answer is never read out by an English voice.
 
-import { postJSON, postFileWithData, escapeHtml, toast } from '../api.js';
+import { getJSON, postFileWithData, postStream, escapeHtml, toast } from '../api.js';
 import { renderMarkdown } from '../markdown.js';
 import { state } from '../state.js';
 import { emptyState, errorState } from '../ui.js';
@@ -423,7 +423,29 @@ export function renderChat(root) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
   });
 
-  renderHistory();
+  loadHistory().then(renderHistory);
+
+  /**
+   * Chat lived only in memory, so a reload lost the conversation. The last
+   * messages are fetched from the server once per page load.
+   */
+  async function loadHistory() {
+    if (state.chatMessages.length || state._chatHistoryLoaded || !state.userId) return;
+    state._chatHistoryLoaded = true;
+    const resp = await getJSON(`/chat/history/${encodeURIComponent(state.userId)}?limit=40`, { silent: true });
+    (resp?.messages || []).forEach((m) => {
+      if (m.role === 'user' || m.role === 'assistant') {
+        state.chatMessages.push({ role: m.role, content: m.content });
+      }
+    });
+  }
+
+  function sourcesHtml(sources) {
+    if (!Array.isArray(sources) || !sources.length) return '';
+    const items = sources.map((src) => `<li>[${Number(src.ref) || ''}] ${escapeHtml(src.doc || '')}${
+      src.page ? `, page ${escapeHtml(String(src.page))}` : ''}</li>`).join('');
+    return `<details class="chat-sources"><summary>Sources</summary><ul>${items}</ul></details>`;
+  }
 
   function renderHistory() {
     messagesDiv.innerHTML = '';
@@ -436,14 +458,15 @@ export function renderChat(root) {
     }
     state.chatMessages.forEach((msg) => {
       const bubble = document.createElement('div');
-      bubble.className = `chat-bubble ${msg.role === 'user' ? 'user' : 'assistant'}`;
+      bubble.className = `chat-bubble ${msg.role === 'user' ? 'user' : 'assistant'}${msg.redFlag ? ' red-flag' : ''}`;
+      if (msg.redFlag) bubble.setAttribute('role', 'alert');
       // The assistant writes Markdown. Rendering it as escaped text with <br>
       // showed the reader literal asterisks and hyphens — including on the
       // "**Health warning:**" line the backend prepends, which is the one line
       // in the conversation that most needs to look like a warning.
       // renderMarkdown escapes before it does anything else, so a user's own
       // turn goes through the same path safely.
-      bubble.innerHTML = renderMarkdown(msg.content);
+      bubble.innerHTML = renderMarkdown(msg.content) + sourcesHtml(msg.sources);
       messagesDiv.appendChild(bubble);
     });
     messagesDiv.scrollTop = messagesDiv.scrollHeight;
@@ -483,39 +506,53 @@ export function renderChat(root) {
       }
     }
 
-    try {
-      const resp = await postJSON('/chat', {
-        user_id: state.userId,
-        message: query || 'Describe the attached file.',
-        preferred_language: currentLangCode(),
-        health_profile: nonEmpty(state.healthProfile),
-        preference_profile: nonEmpty(state.preferenceProfile),
-        daily_targets: state.nutrientResponse?.daily_targets || null,
-        meal_plan: state.mealPlanResponse || null,
-        grocery_list: state.groceryResponse || null,
-      });
-      typing.remove();
-
-      if (resp && resp.answer) {
-        const lang = resp.detected_language || currentLangCode();
-        state.chatMessages.push({ role: 'assistant', content: resp.answer, lang });
-        renderHistory();
-        renderSuggestions(resp);
-        busy = false;
-        if (state.ttsEnabled || handsFree) speakReply(resp.answer, lang);
-        else if (handsFree) startListening({ auto: true });
+    // Streamed: text appears as the model writes it. /chat returned nothing
+    // until the whole answer existed, a long blank wait on a slow connection.
+    // Targets are no longer sent; the server computes them from the profile.
+    const reply = { role: 'assistant', content: '', lang: currentLangCode(), sources: [] };
+    let meta = {};
+    let started = false;
+    const ok = await postStream('/chat/stream', {
+      user_id: state.userId,
+      message: query || 'Describe the attached file.',
+      preferred_language: currentLangCode(),
+      health_profile: nonEmpty(state.healthProfile),
+      preference_profile: nonEmpty(state.preferenceProfile),
+      meal_plan: state.mealPlanResponse || null,
+      grocery_list: state.groceryResponse || null,
+    }, (event, data) => {
+      if (event === 'meta') {
+        meta = data;
+        reply.redFlag = Boolean(data.red_flag);
+        if (data.detected_language) reply.lang = data.detected_language;
         return;
       }
-      throw new Error('The coach did not return an answer.');
-    } catch (e) {
-      typing.remove();
+      if (event === 'delta' || event === 'replace') {
+        if (!started) { typing.remove(); state.chatMessages.push(reply); started = true; }
+        // `replace` means the server edited the answer after checking it
+        // (e.g. removed a medicine-dose instruction); show the stored text.
+        reply.content = event === 'replace' ? data.text : reply.content + (data.text || '');
+        renderHistory();
+      } else if (event === 'done') {
+        reply.sources = data.sources || [];
+        renderHistory();
+      } else if (event === 'error' && !started) {
+        reply.content = data.message || 'Something went wrong.';
+      }
+    });
+    typing.remove();
+    if (!started) {
       state.chatMessages.push({
         role: 'assistant',
-        content: `Sorry, something went wrong: ${e.message}`,
+        content: reply.content || 'Sorry, the coach could not answer just now. Please try again.',
       });
       renderHistory();
+      busy = false;
+      return;
     }
+    renderSuggestions({ warnings: meta.warnings || [], suggested_actions: [] });
     busy = false;
+    if (ok && (state.ttsEnabled || handsFree)) speakReply(reply.content, reply.lang);
   }
 
   function renderSuggestions(resp) {
