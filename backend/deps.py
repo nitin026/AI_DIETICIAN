@@ -111,6 +111,18 @@ def extract_token_from_header(
     return None
 
 
+def _issued_before_cutoff(user: User, payload: dict) -> bool:
+    """True when the token predates the account's sign-out-everywhere instant."""
+    cutoff = user.sessions_valid_after
+    if cutoff is None:
+        return False
+    if cutoff.tzinfo is None:
+        from datetime import timezone as _tz
+        cutoff = cutoff.replace(tzinfo=_tz.utc)
+    issued = payload.get("iat")
+    return issued is None or int(issued) < int(cutoff.timestamp())
+
+
 async def get_current_user(
     authorization: Optional[str] = Header(default=None, alias="Authorization"),
     x_auth_token: Optional[str] = Header(default=None, alias="X-Auth-Token"),
@@ -140,6 +152,8 @@ async def get_current_user(
             detail="User account not found or inactive.",
             headers={"WWW-Authenticate": "Bearer"},
         )
+    if _issued_before_cutoff(user, payload):
+        raise _REVOKED_TOKEN
     return user
 
 
@@ -171,14 +185,8 @@ async def current_user_id(
     user = db.get(User, str(payload["sub"]))
     if user is None or not user.is_active:
         raise _INVALID_TOKEN
-    if user.sessions_valid_after is not None:
-        issued = payload.get("iat")
-        cutoff = user.sessions_valid_after
-        if cutoff.tzinfo is None:
-            from datetime import timezone as _tz
-            cutoff = cutoff.replace(tzinfo=_tz.utc)
-        if issued is None or int(issued) < int(cutoff.timestamp()):
-            raise _REVOKED_TOKEN
+    if _issued_before_cutoff(user, payload):
+        raise _REVOKED_TOKEN
     return str(payload["sub"])
 
 
@@ -212,11 +220,28 @@ async def require_clinician(user: User = Depends(get_current_user)) -> User:
     views, so authenticating is not enough — the account must hold a clinician
     role.
     """
-    if (user.role or "patient").lower() not in CLINICIAN_ROLES:
+    role = (user.role or "patient").lower()
+    if role not in CLINICIAN_ROLES:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This view is restricted to clinician accounts.",
         )
+    # The role alone is not enough: a clinician's registration must have been
+    # checked by an admin first (Telemedicine Practice Guidelines 2020).
+    # Which patients they then see is decided by services/care_team.py.
+    if role == "clinician" and not user.registration_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your clinician registration has not been verified yet.",
+        )
+    return user
+
+
+async def require_admin(user: User = Depends(get_current_user)) -> User:
+    """Platform administration: verifying clinician registrations."""
+    if (user.role or "patient").lower() != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="This action is restricted to administrators.")
     return user
 
 

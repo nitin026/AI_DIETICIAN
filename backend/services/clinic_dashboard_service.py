@@ -52,9 +52,12 @@ def build_patient_dashboard(user_id: str) -> dict[str, Any]:
     }
 
 
-def build_clinic_overview(user_ids: list[str] | None = None) -> dict[str, Any]:
+def build_clinic_overview(user_ids: list[str] | None = None,
+                          allow_discovery: bool = True) -> dict[str, Any]:
+    # Discovery (every patient with any record) is for admins only; for a
+    # clinician an empty list means an empty care team, not "everyone".
     if not user_ids:
-        user_ids = _discover_user_ids()
+        user_ids = _discover_user_ids() if allow_discovery else []
     patients = [build_patient_dashboard(user_id) for user_id in user_ids]
     return {
         "patient_count": len(patients),

@@ -8,10 +8,18 @@ from backend.services.storage_service import storage
 from backend.services.communication_service import communication_provider_status
 
 
-def build_observability_snapshot(user_id: str | None = None) -> dict[str, Any]:
-    communications = storage.list_records("communication_messages", user_id)
-    reminders = storage.list_records("notifications", user_id)
-    adherence = storage.list_records("adherence_logs", user_id)
+def _records(collection: str, user_id: str | None, user_ids: list[str] | None) -> list[dict]:
+    if user_ids is None:
+        return storage.list_records(collection, user_id)
+    return [item for uid in user_ids for item in storage.list_records(collection, uid)]
+
+
+def build_observability_snapshot(user_id: str | None = None,
+                                 user_ids: list[str] | None = None) -> dict[str, Any]:
+    """One user, a set of users (a clinician's care team), or everyone (admins)."""
+    communications = _records("communication_messages", user_id, user_ids)
+    reminders = _records("notifications", user_id, user_ids)
+    adherence = _records("adherence_logs", user_id, user_ids)
 
     inbound = [item for item in communications if item.get("direction") == "inbound"]
     outbound = [item for item in communications if item.get("direction") == "outbound"]
@@ -28,7 +36,7 @@ def build_observability_snapshot(user_id: str | None = None) -> dict[str, Any]:
     adherence_completion = round((len(completed) / len(adherence)) * 100, 1) if adherence else 0.0
 
     return {
-        "scope": user_id or "all_users",
+        "scope": user_id or ("care_team" if user_ids is not None else "all_users"),
         "kpis": {
             "total_messages": len(communications),
             "outbound_messages": len(outbound),

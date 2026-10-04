@@ -22,7 +22,7 @@ from backend.models.db_models import (
     AdherenceLog, CareTeam, ChatMessage, ClinicMembership, CommunicationMessage, Consent,
     MealFeedback, Observation, Profile, Reminder, User,
 )
-from backend.services import audit_service, consent_service
+from backend.services import audit_service, care_team, consent_service
 from backend.services.auth_service import hash_password, verify_password
 from backend.services.database import get_db
 from backend.services.rate_limit import client_key
@@ -93,6 +93,7 @@ async def export_my_data(request: Request, user_id: str = Depends(current_user_i
                     "created_at": user.created_at.isoformat() if user.created_at else None},
         "profile": storage.get_profile(user_id),
         "consents": consent_service.current(user_id),
+        "care_team": care_team.team_of(user_id),
         "observations": observations,
         **collections,
         "audit_events": audit_service.events_for(user_id),

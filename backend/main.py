@@ -49,6 +49,7 @@ from backend.routers import (
     food_log_router,
     care_router,
     me_router,
+    clinician_router,
 )
 
 configure_logger()
@@ -185,6 +186,7 @@ app.include_router(profile_router.router, prefix="/api/profile", tags=["Profile"
 app.include_router(food_log_router.router, prefix="/api/food", tags=["Food log"])
 app.include_router(care_router.router, prefix="/api/care", tags=["Care team"])
 app.include_router(me_router.router, prefix="/api/me", tags=["My data"])
+app.include_router(clinician_router.router, prefix="/api/clinicians", tags=["Clinicians"])
 
 # ── Global exception handler ────────────────────────────────────────────────
 @app.exception_handler(Exception)

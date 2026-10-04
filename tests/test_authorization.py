@@ -196,7 +196,9 @@ def test_clinician_can_read_the_clinic_roster(client):
 
     clinician_id, clinician_headers = _new_user(client)
     with session_scope() as db:
-        db.get(User, clinician_id).role = "clinician"
+        clinician = db.get(User, clinician_id)
+        clinician.role = "clinician"
+        clinician.registration_verified = True  # Phase 5.4: the role needs a checked registration
 
     assert client.get("/api/clinic/overview", headers=clinician_headers).status_code == 200
 
