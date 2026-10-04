@@ -345,13 +345,14 @@ async function showDemoPersonaModal() {
       {
         key: 'rahul',
         name: 'Rahul Sharma',
-        headline: 'Type 2 Diabetes & Dyslipidemia Reversal',
+        headline: 'Prediabetes & High Triglycerides',
         age: 38,
         gender: 'male',
         diet_type: 'Vegetarian',
         calories: 1850,
-        tags: ['HbA1c 7.6%', 'Triglycerides 220', '14-Day Logs', 'Sedentary IT'],
-        bio: '38yo IT professional reversing pre-existing T2D and high triglycerides through low-GI Indian vegetarian sequencing.'
+        tags: ['HbA1c 6.1%', 'Triglycerides 192', '14-Day Logs', 'Sedentary IT'],
+        // No claims that diet undoes disease (CDSCO SaMD guidance; docs/REGULATORY.md).
+        bio: '38yo IT professional working with his doctor on prediabetes and high triglycerides, using low-GI Indian vegetarian meals.'
       },
       {
         key: 'ananya',

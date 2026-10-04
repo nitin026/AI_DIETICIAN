@@ -452,8 +452,8 @@ async def _finish_turn(turn: _ChatTurn, body: str) -> ChatResponse:
     guarded = guard_answer(body, turn.exclusions)
     if guarded.changed:
         logger.warning(
-            "Answer guard edited a reply for {}: {} medicine instruction(s), foods {}",
-            turn.user_id, guarded.removed_medicine, guarded.removed_foods,
+            "Answer guard edited a reply for {}: {} medicine instruction(s), foods {}, {} claim(s)",
+            turn.user_id, guarded.removed_medicine, guarded.removed_foods, guarded.removed_claims,
         )
     answer = turn.warning_prefix() + guarded.text
 
