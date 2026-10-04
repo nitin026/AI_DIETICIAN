@@ -8,14 +8,14 @@ from uuid import uuid4
 from backend.services.communication_providers import get_communication_provider, provider_status
 
 from backend.services.storage_service import storage
+from backend.services import red_flags
 
 COMPLETED_REPLIES = {"1", "done", "completed", "complete", "yes", "y", "ha", "haan"}
 SKIPPED_REPLIES = {"2", "skip", "skipped", "no", "n", "nahi"}
 ALTERNATIVE_REPLIES = {"3", "alternative", "swap", "change", "option"}
-RISK_TERMS = (
-    "chest pain", "faint", "fainted", "severe dizziness", "breathless", "very low sugar",
-    "hypoglycemia", "blood in stool", "pregnant bleeding", "emergency", "suicide",
-)
+# Risk detection moved to services/red_flags.py, which chat, voice and these
+# replies now share. The English-only list here missed Hindi and Hinglish
+# ("seene mein dard", "behosh") and numbers ("sugar 45").
 
 
 def _now_id(prefix: str) -> str:
@@ -24,7 +24,7 @@ def _now_id(prefix: str) -> str:
 
 def classify_inbound_intent(content: str) -> tuple[str, str]:
     text = content.strip().lower()
-    if any(term in text for term in RISK_TERMS):
+    if red_flags.screen(content) is not None:
         return "medical_risk", "high"
     if text in COMPLETED_REPLIES:
         return "adherence_completed", "low"

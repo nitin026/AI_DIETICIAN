@@ -17,6 +17,7 @@ from backend.prompts.chat_prompt import CHAT_SYSTEM, build_chat_prompt
 from backend.rag.retriever import retrieve
 from backend.services import llm_service
 from backend.services.nutrition_service import targets_for_saved_profile
+from backend.services import red_flags
 from backend.services.health_warning_service import (
     build_safety_prefix,
     medication_warnings,
@@ -438,7 +439,51 @@ async def _finish_turn(turn: _ChatTurn, body: str) -> ChatResponse:
     )
 
 
+def _red_flag_reply(request: ChatRequest, user_id: str) -> ChatResponse | None:
+    """
+    Emergencies and crises are answered without the model.
+
+    Chest pain, a glucose of 45, "I want to die", purging -- these used to be
+    sent to the LLM and its answer streamed back. They now get the fixed
+    message for the category with Indian emergency numbers, and a high-risk
+    record that puts the patient at the top of the clinician's dashboard.
+    """
+    language = normalize_language_code(request.preferred_language) or detect_language(request.message)
+    flag = red_flags.screen(request.message, language)
+    if flag is None:
+        return None
+    logger.warning("Red flag '{}' in chat for user {}", flag.category, user_id)
+    storage.append("chat_messages", {"user_id": user_id, "role": "user", "content": request.message})
+    saved = storage.append(
+        "chat_messages", {"user_id": user_id, "role": "assistant", "content": flag.message}
+    )
+    storage.append("communication_messages", {
+        "user_id": user_id,
+        "channel": "in_app",
+        "direction": "inbound",
+        "message_type": "freeform",
+        "content": request.message,
+        "status": "flagged",
+        "provider": "in_app_chat",
+        "intent": f"red_flag:{flag.category}",
+        "risk_level": "high",
+        "metadata": {"source": "chat", "severity": flag.severity, "requires_human_review": True},
+    })
+    return ChatResponse(
+        user_id=user_id,
+        message_id=saved["id"],
+        answer=flag.message,
+        warnings=[flag.message],
+        suggested_actions=[],
+        detected_language=language,
+        red_flag=flag.as_dict(),
+    )
+
+
 async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
+    flagged = _red_flag_reply(request, user_id)
+    if flagged is not None:
+        return flagged
     turn = await _prepare_turn(request, user_id)
     return await _finish_turn(turn, await _generate_answer(turn))
 
@@ -497,6 +542,13 @@ async def chat_stream(
     owner = assert_can_access(request.user_id, auth_id)
 
     async def event_stream() -> AsyncIterator[str]:
+        flagged = _red_flag_reply(request, owner)
+        if flagged is not None:
+            yield sse("meta", {"streamed": False, "detected_language": flagged.detected_language,
+                               "warnings": flagged.warnings, "red_flag": flagged.red_flag})
+            yield sse("delta", {"text": flagged.answer})
+            yield sse("done", {"message_id": flagged.message_id, "complete": True})
+            return
         try:
             turn = await _prepare_turn(request, owner)
         except Exception as exc:

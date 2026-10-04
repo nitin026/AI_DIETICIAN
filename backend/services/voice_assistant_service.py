@@ -10,7 +10,7 @@ from loguru import logger
 
 from backend.deps import UNASSIGNED_USER_ID
 from backend.rag.retriever import retrieve
-from backend.services import llm_service
+from backend.services import llm_service, red_flags
 from backend.services.communication_service import classify_inbound_intent, receive_message, send_message
 from backend.services.language_service import detect_language, normalize_hinglish_to_english
 
@@ -161,6 +161,11 @@ async def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
     detected_language = payload.get("detected_language") or detect_language(transcript)
     normalized_query = normalize_hinglish_to_english(transcript)
     intent, risk_level = classify_voice_intent(normalized_query)
+    # Screened before any model call, on the raw transcript (which may be in
+    # Hindi script) and on its normalised form.
+    flag = red_flags.screen(transcript) or red_flags.screen(normalized_query)
+    if flag is not None:
+        intent, risk_level = "medical_risk", "high"
     inbound = receive_message({
         "user_id": user_id,
         "channel": "voice",
@@ -172,7 +177,7 @@ async def handle_voice_query(payload: dict[str, Any]) -> dict[str, Any]:
             "normalized_query": normalized_query,
         },
     })
-    answer = await answer_for_intent(intent, risk_level, normalized_query)
+    answer = flag.message if flag is not None else await answer_for_intent(intent, risk_level, normalized_query)
     answered_by_model = procedural_answer(intent, risk_level) is None and intent in QUESTION_INTENTS
     outbound = send_message({
         "user_id": user_id,

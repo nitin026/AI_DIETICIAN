@@ -250,6 +250,11 @@ class ChatResponse(BaseModel):
     suggested_actions: List[str] = Field(default_factory=list)
     detected_language: str = "en"
     english_message: Optional[str] = None
+    #: Set when the message was answered by the deterministic red-flag screen
+    #: (services/red_flags.py) instead of the model.
+    red_flag: Optional[Dict[str, Any]] = None
+    #: Guideline passages the answer was grounded on: [{doc, page, snippet}].
+    sources: List[Dict[str, Any]] = Field(default_factory=list)
     disclaimer: str = (
         "This AI nutrition assistant is informational and is not a substitute for medical care."
     )
