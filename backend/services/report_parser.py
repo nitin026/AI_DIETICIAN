@@ -60,8 +60,12 @@ PLAUSIBLE_RANGES: dict[str, tuple[float, float]] = {
 }
 
 
-#: Trailing value matcher shared by every pattern.
-_VALUE = r"[^\d]{0,30}(\d+(?:\.\d+)?)"
+#: Patterns below match the test NAME only. The value is read by `_read_value`,
+#: which skips method/version qualifiers and reads the unit. The old shared
+#: matcher took the first number within 30 characters of the name, so
+#: "Vitamin D (25-OH): 18" read 25, "TSH 3rd Generation 8.2" read 3, and
+#: "eGFR (CKD-EPI 2021) 28" read 2021 (then rejected it).
+_VALUE = ""
 
 # LIPID PANEL PARSING
 # -------------------
@@ -76,7 +80,10 @@ _VALUE = r"[^\d]{0,30}(\d+(?:\.\d+)?)"
 _NOT_A_FRACTION = r"(?<!hdl )(?<!ldl )(?<!vldl )(?<!non-hdl )(?<!non hdl )"
 
 BIOMARKER_PATTERNS: dict[str, list[str]] = {
-    "fbs": [r"\b(?:fbs|fasting blood sugar|fasting glucose|fasting plasma glucose)\b" + _VALUE],
+    # Indian labs print both orders: "Fasting Blood Sugar" and "Glucose Fasting (Plasma)".
+    "fbs": [r"\b(?:fbs|fbg|fpg|fasting blood sugar|fasting blood glucose|fasting glucose"
+            r"|fasting plasma glucose|fasting sugar|glucose,? fasting|blood sugar,? fasting"
+            r"|plasma glucose,? fasting)\b" + _VALUE],
     "hba1c": [r"\b(?:hba1c|hb a1c|glycated haemoglobin|glycated hemoglobin)\b" + _VALUE],
     # `hb` must not swallow the HbA1c line, and must not fire on "hb a1c".
     "hemoglobin": [
@@ -98,25 +105,128 @@ BIOMARKER_PATTERNS: dict[str, list[str]] = {
     "potassium": [r"\b(?:potassium|serum potassium|k\+)\b" + _VALUE],
     "alt": [r"\b(?:alt|sgpt|alanine aminotransferase)\b" + _VALUE],
     "ast": [r"\b(?:ast|sgot|aspartate aminotransferase)\b" + _VALUE],
-    "vitamin_d": [r"\b(?:vitamin d|25[ -]?oh vitamin d|25[ -]?hydroxy vitamin d)\b" + _VALUE],
+    "vitamin_d": [r"(?:\b25[ -]?(?:oh|hydroxy)[ -]?(?:vitamin|vit)[ -]?d[23]?\b|\b(?:vitamin|vit)[ .-]?d[23]?\b(?: total)?)" + _VALUE],
     "vitamin_b12": [r"\b(?:vitamin b12|b12|cobalamin)\b" + _VALUE],
 }
 
 
-def infer_conditions(biomarkers: BiomarkerData) -> list[str]:
-    """Infer likely conditions from common adult screening thresholds."""
+# ── Reading a value and its unit ────────────────────────────────────────────
+
+#: Text that can sit between a test name and its result and must not be read as
+#: the result: bracketed qualifiers, assay generations, methods and years.
+_QUALIFIERS = re.compile(
+    r"\([^)]{0,40}\)"                                   # (25-OH), (CKD-EPI 2021), (Serum)
+    r"|\b\d+(?:st|nd|rd|th)[ -]?gen(?:eration)?\b"       # 3rd generation
+    r"|\b(?:ckd[ -]?epi|mdrd|cockcroft[ -]?gault)(?:[ -]?\d{4})?\b"
+    r"|\b(?:ultra[ -]?sensitive|hs|serum|plasma|fasting|total|direct|calculated"
+    r"|result|value|observed|by|method|hplc|clia|eclia|photometry|enzymatic)\b"
+    r"|\b25[ -]?(?:oh|hydroxy)\b"
+)
+_NUMBER_AND_UNIT = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?)\s*"
+    r"(mg/dl|mg ?%|mmol/mol|mmol/l|g/dl|g/l|[µu]iu/ml|miu/l|miu/ml|ng/ml|nmol/l|pg/ml"
+    r"|pmol/l|[µu]mol/l|meq/l|ml/min|u/l|iu/l|%)?"
+)
+
+#: Canonical unit per biomarker and how to convert the units Indian and
+#: international labs actually print. Factors: glucose 18.016 mg/dL per
+#: mmol/L; cholesterol 38.67; triglycerides 88.57; creatinine 88.4 umol/L
+#: per mg/dL; 25-OH vitamin D 2.496 nmol/L per ng/mL; B12 1.355 pg/mL per
+#: pmol/L; HbA1c NGSP % = 0.0915 x IFCC mmol/mol + 2.15 (NGSP/IFCC master
+#: equation).
+_UNITS: dict[str, dict[str, Any]] = {
+    "fbs": {"mg/dl": 1.0, "mg%": 1.0, "mg %": 1.0, "mmol/l": 18.016},
+    "hba1c": {"%": 1.0, "mmol/mol": lambda v: 0.0915 * v + 2.15},
+    "hemoglobin": {"g/dl": 1.0, "g/l": 0.1},
+    "tsh": {"uiu/ml": 1.0, "µiu/ml": 1.0, "miu/l": 1.0, "miu/ml": 1.0},
+    "cholesterol": {"mg/dl": 1.0, "mmol/l": 38.67},
+    "ldl": {"mg/dl": 1.0, "mmol/l": 38.67},
+    "hdl": {"mg/dl": 1.0, "mmol/l": 38.67},
+    "non_hdl": {"mg/dl": 1.0, "mmol/l": 38.67},
+    "triglycerides": {"mg/dl": 1.0, "mmol/l": 88.57},
+    "creatinine": {"mg/dl": 1.0, "umol/l": 1 / 88.4, "µmol/l": 1 / 88.4},
+    "egfr": {"ml/min": 1.0},
+    "potassium": {"mmol/l": 1.0, "meq/l": 1.0},
+    "alt": {"u/l": 1.0, "iu/l": 1.0},
+    "ast": {"u/l": 1.0, "iu/l": 1.0},
+    "vitamin_d": {"ng/ml": 1.0, "nmol/l": 1 / 2.496},
+    "vitamin_b12": {"pg/ml": 1.0, "pmol/l": 1.355},
+}
+
+#: Without a printed unit some values are ambiguous between unit systems. A
+#: glucose of 7 is 7 mmol/L (126 mg/dL), not 7 mg/dL; a cholesterol of 5.2 is
+#: mmol/L. Below these, an un-unitted value is refused instead of guessed.
+_UNITLESS_MINIMUM = {"fbs": 35.0, "cholesterol": 30.0, "ldl": 15.0, "hdl": 10.0,
+                     "non_hdl": 15.0, "triglycerides": 15.0}
+
+
+def _read_value(field: str, after_label: str, warnings: list[str] | None) -> float | None:
+    """Read the result that follows a test name, converting it to the canonical unit."""
+    window = _QUALIFIERS.sub(" ", after_label[:90])
+    window = window.lstrip(" :=-–\t")
+    match = _NUMBER_AND_UNIT.search(window)
+    if not match or match.start() > 25:
+        return None
+    value = float(match.group(1))
+    unit = (match.group(2) or "").replace(" ", "")
+    unit = {"mg%": "mg/dl"}.get(unit, unit)
+    table = _UNITS.get(field, {})
+    if unit:
+        factor = table.get(unit) or table.get(unit.replace("u", "µ", 1))
+        if factor is None:
+            if warnings is not None:
+                warnings.append(
+                    f"{field}: the unit '{unit}' is not one this reader converts, so the "
+                    f"value {value:g} was not used. Enter it by hand from the report."
+                )
+            return None
+        return round(factor(value) if callable(factor) else value * factor, 2)
+    minimum = _UNITLESS_MINIMUM.get(field)
+    if minimum is not None and value < minimum:
+        if warnings is not None:
+            warnings.append(
+                f"{field}: {value:g} has no unit and could be mmol/L or mg/dL, so it was "
+                "not used. Enter it by hand from the report."
+            )
+        return None
+    return value
+
+
+def infer_conditions(
+    biomarkers: BiomarkerData, sex: str | None = None, pregnant: bool = False
+) -> list[str]:
+    """
+    Findings to discuss with a doctor, from common adult screening thresholds.
+
+    These are deliberately NOT diagnoses. One fasting glucose of 126 does not
+    establish diabetes (ADA requires confirmation) and cannot tell its type;
+    a raised TSH may be subclinical and transient. The wording says what the
+    number shows and leaves the diagnosis to a clinician (CDSCO SaMD draft
+    guidance 2025; Telemedicine Practice Guidelines 2020).
+    """
     conditions: list[str] = []
     values = biomarkers.model_dump()
 
     if (values.get("hba1c") or 0) >= 6.5 or (values.get("fbs") or 0) >= 126:
-        conditions.append("Type-2 Diabetes")
+        conditions.append("Glucose in the diabetes range - needs confirmation by your doctor")
     elif (values.get("hba1c") or 0) >= 5.7 or (values.get("fbs") or 0) >= 100:
-        conditions.append("Prediabetes")
+        conditions.append("Glucose in the prediabetes range")
 
-    if values.get("hemoglobin") is not None and values["hemoglobin"] < 12:
-        conditions.append("Anemia")
+    hb = values.get("hemoglobin")
+    # WHO 2011 haemoglobin thresholds: men 13, non-pregnant women 12,
+    # pregnancy 11 g/dL. Unknown sex uses 12, the lower non-pregnant figure.
+    hb_cutoff = 11.0 if pregnant else 13.0 if sex == "male" else 12.0
+    if hb is not None and hb < hb_cutoff:
+        conditions.append(f"Low haemoglobin (below {hb_cutoff:g} g/dL)")
+        if values.get("hba1c") is not None:
+            conditions.append(
+                "HbA1c can read falsely when haemoglobin is low or with thalassaemia "
+                "trait - ask your doctor whether to rely on fasting glucose instead"
+            )
     if values.get("tsh") is not None and values["tsh"] > 4.5:
-        conditions.append("Hypothyroidism")
+        conditions.append("Raised TSH (thyroid) - discuss with your doctor")
+    if values.get("tsh") is not None and values["tsh"] < 0.4:
+        conditions.append("Low TSH (thyroid) - discuss with your doctor")
     if values.get("cholesterol") is not None and values["cholesterol"] >= 200:
         conditions.append("High Cholesterol")
     # LDL-C is the primary treatment target, so it is judged on its own and not
@@ -129,8 +239,10 @@ def infer_conditions(biomarkers: BiomarkerData) -> list[str]:
         conditions.append("High Non-HDL Cholesterol")
     if values.get("triglycerides") is not None and values["triglycerides"] >= 150:
         conditions.append("High Triglycerides")
-    if values.get("creatinine") is not None and values["creatinine"] > 1.3:
-        conditions.append("Possible Kidney Function Concern")
+    # Creatinine upper reference differs by sex (roughly 1.2 men, 1.0 women).
+    creat_cutoff = 1.2 if sex == "male" else 1.0 if sex == "female" else 1.3
+    if values.get("creatinine") is not None and values["creatinine"] > creat_cutoff:
+        conditions.append("Creatinine above the reference range - ask about kidney function")
     if values.get("egfr") is not None and values["egfr"] < 60:
         conditions.append("Reduced Kidney Function (eGFR < 60)")
     if values.get("potassium") is not None and values["potassium"] > 5.5:
@@ -140,14 +252,16 @@ def infer_conditions(biomarkers: BiomarkerData) -> list[str]:
     if (values.get("alt") or 0) > 55 or (values.get("ast") or 0) > 48:
         conditions.append("Raised Liver Enzymes")
     if values.get("vitamin_d") is not None and values["vitamin_d"] < 20:
-        conditions.append("Vitamin D Deficiency")
+        conditions.append("Low vitamin D")
     if values.get("vitamin_b12") is not None and values["vitamin_b12"] < 200:
-        conditions.append("Vitamin B12 Deficiency")
+        conditions.append("Low vitamin B12")
 
     return list(dict.fromkeys(conditions))
 
 
-def biomarker_status(name: str, value: float | None) -> str:
+def biomarker_status(
+    name: str, value: float | None, sex: str | None = None, pregnant: bool = False
+) -> str:
     if value is None:
         return "missing"
     if name == "fbs":
@@ -155,9 +269,12 @@ def biomarker_status(name: str, value: float | None) -> str:
     if name == "hba1c":
         return "high" if value >= 5.7 else "normal"
     if name == "hemoglobin":
-        return "low" if value < 12 else "normal"
+        cutoff = 11.0 if pregnant else 13.0 if sex == "male" else 12.0
+        return "low" if value < cutoff else "normal"
     if name == "tsh":
-        return "high" if value > 4.5 else "normal"
+        if value > 4.5:
+            return "high"
+        return "low" if value < 0.4 else "normal"
     if name == "cholesterol":
         return "high" if value >= 200 else "normal"
     if name == "ldl":
@@ -169,7 +286,8 @@ def biomarker_status(name: str, value: float | None) -> str:
     if name == "triglycerides":
         return "high" if value >= 150 else "normal"
     if name == "creatinine":
-        return "high" if value > 1.3 else "normal"
+        cutoff = 1.2 if sex == "male" else 1.0 if sex == "female" else 1.3
+        return "high" if value > cutoff else "normal"
     if name == "egfr":
         return "low" if value < 60 else "normal"
     if name == "potassium":
@@ -208,7 +326,7 @@ async def extract_biomarkers_from_file(
         text = _extract_text_locally(content, filename)
         return _extract_with_regex(text, warnings=warnings)
 
-    # The model is not exempt from the plausibility screen.
+    # The model is not exempt from the plausibility screen or the lipid guard.
     cleaned = extracted.model_dump()
     for field, value in list(cleaned.items()):
         if implausible(field, value):
@@ -221,6 +339,7 @@ async def extract_biomarkers_from_file(
             if warnings is not None:
                 warnings.append(message)
             cleaned[field] = None
+    _drop_total_below_hdl(cleaned, warnings)
     return BiomarkerData(**cleaned)
 
 
@@ -230,12 +349,14 @@ async def _extract_with_gemini(content: bytes, filename: str, content_type: str)
         raise ValueError("GEMINI_API_KEY is not configured")
 
     model = gemini_client.model("GEMINI_REPORT_MODEL")
-    schema = {field: "number or null" for field in BiomarkerData.model_fields}
+    schema = {field: {"value": "number or null", "unit": "string as printed or null"}
+              for field in BiomarkerData.model_fields}
     prompt = (
-        "Extract only these biomarkers from the attached clinical report. "
-        "Return strict JSON with numeric values only, normalized to common Indian lab units "
-        "(glucose/cholesterol/triglycerides mg/dL, HbA1c %, hemoglobin g/dL, TSH mIU/L, "
-        f"creatinine mg/dL, vitamin D ng/mL, B12 pg/mL). Keys: {json.dumps(schema)}"
+        "Extract only these test results from the attached laboratory report. For each, "
+        "copy the RESULT exactly as printed and the UNIT exactly as printed. Do not convert "
+        "units, do not use the reference range, and use null for anything not present. "
+        "Ignore method names and assay generations (e.g. '3rd generation', 'CKD-EPI 2021'). "
+        "Return strict JSON with these keys: " + json.dumps(schema)
     )
     payload = {
         "contents": [
@@ -274,7 +395,29 @@ async def _extract_with_gemini(content: bytes, filename: str, content_type: str)
     parsed: Any = extract_json(raw)
     if isinstance(parsed, list):
         parsed = parsed[0] if parsed else {}
-    return BiomarkerData(**(parsed or {}))
+    return _from_value_unit_pairs(parsed or {})
+
+
+def _from_value_unit_pairs(parsed: dict, warnings: list[str] | None = None) -> BiomarkerData:
+    """Convert {field: {value, unit}} from the model with the same unit rules as the regex path."""
+    values: dict[str, float] = {}
+    for field in BiomarkerData.model_fields:
+        item = parsed.get(field)
+        if isinstance(item, dict):
+            raw_value, unit = item.get("value"), item.get("unit")
+        else:
+            raw_value, unit = item, None
+        if raw_value is None:
+            continue
+        try:
+            number = float(raw_value)
+        except (TypeError, ValueError):
+            continue
+        text = f"{number:g} {str(unit).lower()}" if unit else f"{number:g}"
+        converted = _read_value(field, text, warnings)
+        if converted is not None:
+            values[field] = converted
+    return BiomarkerData(**values)
 
 
 def _extract_text_locally(content: bytes, filename: str) -> str:
@@ -317,7 +460,9 @@ def _extract_with_regex(text: str, warnings: list[str] | None = None) -> Biomark
             match = re.search(pattern, normalized, flags=re.IGNORECASE)
             if not match:
                 continue
-            value = float(match.group(1))
+            value = _read_value(field, normalized[match.end():], warnings)
+            if value is None:
+                continue
             if implausible(field, value):
                 # Almost always a misparse — a unit column, a reference range, or
                 # a neighbouring row. Drop it rather than report it as clinical.
@@ -333,8 +478,16 @@ def _extract_with_regex(text: str, warnings: list[str] | None = None) -> Biomark
             values[field] = value
             break
 
-    # A lipid panel that reports HDL as the total is the classic misparse this
-    # module had. Total cholesterol can never be below its own HDL fraction.
+    _drop_total_below_hdl(values, warnings)
+    return BiomarkerData(**values)
+
+
+def _drop_total_below_hdl(values: dict, warnings: list[str] | None) -> None:
+    """
+    A lipid panel that reports HDL as the total is the classic misparse this
+    module had. Total cholesterol can never be below its own HDL fraction.
+    Applied to the Gemini path as well as the regex path (it was regex-only).
+    """
     hdl, total = values.get("hdl"), values.get("cholesterol")
     if hdl is not None and total is not None and total < hdl:
         message = (
@@ -344,9 +497,7 @@ def _extract_with_regex(text: str, warnings: list[str] | None = None) -> Biomark
         logger.warning(message)
         if warnings is not None:
             warnings.append(message)
-        values.pop("cholesterol")
-
-    return BiomarkerData(**values)
+        values["cholesterol"] = None
 
 
 def _guess_mime_type(filename: str) -> str:

@@ -6,6 +6,15 @@ import { t } from '../i18n.js';
 import { attachVoiceInput, renderVoiceLanguagePicker } from '../voice-input.js';
 import { busyButton, errorState } from '../ui.js';
 
+const BIOMARKER_LABELS = {
+  fbs: 'Fasting glucose (mg/dL)', hba1c: 'HbA1c (%)', hemoglobin: 'Haemoglobin (g/dL)',
+  tsh: 'TSH (mIU/L)', cholesterol: 'Total cholesterol (mg/dL)', ldl: 'LDL (mg/dL)',
+  hdl: 'HDL (mg/dL)', non_hdl: 'Non-HDL (mg/dL)', triglycerides: 'Triglycerides (mg/dL)',
+  creatinine: 'Creatinine (mg/dL)', egfr: 'eGFR (mL/min/1.73m²)', potassium: 'Potassium (mmol/L)',
+  alt: 'ALT / SGPT (U/L)', ast: 'AST / SGOT (U/L)', vitamin_d: 'Vitamin D (ng/mL)',
+  vitamin_b12: 'Vitamin B12 (pg/mL)',
+};
+
 // Ordered by how common they are in Indian primary care, so the conditions
 // most users need are the ones they see first.
 const DISEASE_OPTIONS = [
@@ -274,23 +283,31 @@ export function renderProfile(root) {
       const resp = await postFile('/api/upload-report', fileInput.files[0]);
       if (!resp) return;
       state.reportResponse = resp;
-      state.inferredConditions = resp.inferred_conditions || [];
+      // Findings are not diagnoses, so nothing is ticked automatically.
+      state.inferredConditions = [];
+      state.labsForProfile = resp.labs_for_profile || null;
 
-      const biomarkers = resp.biomarkers || resp.extracted_biomarkers || [];
-      if (biomarkers.length) {
+      // The backend returns {name: value} plus {name: status}. This read it as
+      // an array, so `.length` was undefined and the table never rendered.
+      const values = resp.biomarkers || {};
+      const statuses = resp.statuses || {};
+      const rows = Object.entries(values).filter(([, v]) => v !== null && v !== undefined);
+      if (rows.length) {
         document.getElementById('biomarkerResults').innerHTML = `
           <table class="data-table">
             <thead><tr><th>Test</th><th>Value</th><th>Status</th></tr></thead>
-            <tbody>${biomarkers.map((b) => {
-              const st = String(b.status || '').toLowerCase();
+            <tbody>${rows.map(([name, value]) => {
+              const st = String(statuses[name] || '').toLowerCase();
               const cls = (st === 'high' || st === 'low') ? 'badge-danger' : 'badge-success';
               return `<tr>
-                <td>${escapeHtml(b.name || b.biomarker || '')}</td>
-                <td>${escapeHtml(String(b.value ?? ''))}</td>
-                <td><span class="badge ${cls}">${escapeHtml(b.status || 'Normal')}</span></td>
+                <td>${escapeHtml(BIOMARKER_LABELS[name] || name)}</td>
+                <td>${escapeHtml(String(value))}</td>
+                <td><span class="badge ${cls}">${escapeHtml(st || 'normal')}</span></td>
               </tr>`;
             }).join('')}</tbody>
           </table>
+          ${(resp.extraction_warnings || []).length ? `<div class="alert alert-warning">${
+            resp.extraction_warnings.map((w) => escapeHtml(w)).join('<br>')}</div>` : ''}
           <p class="field-help">
             Values read automatically from your report. Check them against the
             original — extraction is not perfect, and only your doctor can
@@ -298,15 +315,15 @@ export function renderProfile(root) {
           </p>`;
       }
 
-      if (state.inferredConditions.length) {
-        document.getElementById('inferredConditions').innerHTML =
-          `<p style="margin-top:0.8rem;"><strong>Conditions ticked for you:</strong></p>`
-          + state.inferredConditions.map((c) => `<span class="chip">${escapeHtml(c)}</span>`).join(' ');
-        document.querySelectorAll('#diseaseCheckboxes input[type="checkbox"]').forEach((cb) => {
-          if (state.inferredConditions.some((ic) =>
-            String(ic).toLowerCase() === cb.value.toLowerCase())) cb.checked = true;
-        });
-      }
+      const findings = resp.findings || [];
+      document.getElementById('inferredConditions').innerHTML = findings.length
+        ? `<div class="alert alert-info" style="margin-top:0.8rem;">
+             <strong>To discuss with your doctor:</strong>
+             <ul>${findings.map((f) => `<li>${escapeHtml(f)}</li>`).join('')}</ul>
+             <small>These are readings, not diagnoses. Tick a condition below only if a
+             doctor has told you that you have it.</small>
+           </div>`
+        : '';
     } catch (err) {
       errorState(document.getElementById('biomarkerResults'), err,
         () => document.getElementById('extractBiomarkersBtn').click());
@@ -369,11 +386,19 @@ export function renderProfile(root) {
       pregnant: showLifeStage && document.getElementById('profilePregnant').checked,
       lactating: showLifeStage && document.getElementById('profileLactating').checked,
       otherDiseases: otherText,
+      // Measured values from an uploaded report: eGFR, potassium, glucose and
+      // haemoglobin drive kidney rules and the safety checks on the server.
+      ...(state.labsForProfile ? { labs: compactLabs(state.labsForProfile) }
+        : (state.healthProfile?.labs ? { labs: state.healthProfile.labs } : {})),
     };
 
     state.nutrientResponse = null;   // profile changed: old targets are stale
     goToStep(2);
   });
+
+  function compactLabs(labs) {
+    return Object.fromEntries(Object.entries(labs).filter(([, v]) => v !== null && v !== undefined));
+  }
 
   function addictionSelect(id, label, current) {
     return `

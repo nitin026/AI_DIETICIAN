@@ -18,6 +18,7 @@ export const state = {
   chatMessages: [],
   analyticsResponse: null,
   reportResponse: null,
+  labsForProfile: null,
   inferredConditions: [],
   ttsEnabled: false,
   coachLanguageCode: '',
