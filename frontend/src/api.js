@@ -233,7 +233,7 @@ export async function postJSON(endpoint, body, opts = {}) {
   }, opts);
 }
 
-/** POST a file via multipart/form-data. Returns parsed JSON or null. */
+/** PUT JSON to an endpoint. Returns parsed JSON or null on failure. */
 export async function putJSON(endpoint, body, opts = {}) {
   return request(endpoint, {
     method: 'PUT',
@@ -242,6 +242,16 @@ export async function putJSON(endpoint, body, opts = {}) {
   }, opts);
 }
 
+/** DELETE with an optional JSON body. Returns parsed JSON ({} on 204) or null. */
+export async function deleteJSON(endpoint, body, opts = {}) {
+  return request(endpoint, {
+    method: 'DELETE',
+    headers: { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  }, opts);
+}
+
+/** POST a file via multipart/form-data. Returns parsed JSON or null. */
 export async function postFile(endpoint, file, field = 'file', opts = {}) {
   const formData = new FormData();
   formData.append(field, file);

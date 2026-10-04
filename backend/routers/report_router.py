@@ -28,8 +28,11 @@ async def upload_report(
         raise HTTPException(status_code=400, detail="Uploaded report is empty.")
 
     warnings: list[str] = []
+    from backend.services import consent_service
+
     biomarkers = await extract_biomarkers_from_file(
-        content, file.filename or "report", content_type, warnings=warnings
+        content, file.filename or "report", content_type, warnings=warnings,
+        allow_ai=consent_service.has(user_id, "ai_processing"),
     )
     biomarker_dict = biomarkers.model_dump()
     # Haemoglobin and creatinine thresholds depend on sex and pregnancy.

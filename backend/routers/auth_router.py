@@ -81,8 +81,12 @@ EMAIL_REGEX = re.compile(r"^[\w\.\+\-]+@[\w\-]+(\.[\w\-]+)+$")
 
 class SignUpRequest(BaseModel):
     email: str = Field(..., description="User email address")
-    password: str = Field(..., min_length=8, description="Password (at least 8 characters)")
+    # bcrypt reads only the first 72 bytes; longer passwords were silently cut.
+    password: str = Field(..., min_length=8, max_length=72, description="Password (8-72 characters)")
     name: str = Field(..., min_length=2, max_length=100, description="User full name")
+    #: Itemised consent from the sign-up form, {purpose: granted}. Recorded
+    #: with the privacy-notice version (services/consent_service.py).
+    consents: Optional[dict[str, bool]] = None
 
 
 class LoginRequest(BaseModel):
@@ -158,6 +162,14 @@ async def signup(
     db.commit()
     db.refresh(new_user)
 
+    if payload.consents:
+        from backend.services import consent_service
+
+        try:
+            consent_service.record(new_user.id, payload.consents)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+
     token = create_access_token({"sub": new_user.id, "email": new_user.email, "name": new_user.name})
     _set_session_cookie(response, token)
 
@@ -209,6 +221,8 @@ async def login(
 
     if not user or not verify_password(payload.password, user.password_hash):
         login_throttle.record_failure(email_clean, client_ip)
+        from backend.services import audit_service
+        audit_service.record("auth.login_failed", subject_user_id=user.id if user else None, ip=client_ip)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Incorrect email or password. Please check your credentials.",
@@ -222,6 +236,8 @@ async def login(
         )
 
     login_throttle.record_success(email_clean, client_ip)
+    from backend.services import audit_service
+    audit_service.record("auth.login", actor_id=user.id, subject_user_id=user.id, ip=client_ip)
     token = create_access_token({"sub": user.id, "email": user.email, "name": user.name})
     _set_session_cookie(response, token)
 

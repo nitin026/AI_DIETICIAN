@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from backend.deps import assert_can_access, current_user_id
+from backend.deps import assert_can_access, current_user_id, require_consent
 from backend.models.request_models import UserId
 from backend.models.response_models import VisualMealAnalysis
 from backend.services.chat_image_service import analyze_chat_upload, nutrition_from_items
@@ -41,7 +41,7 @@ def _india_today() -> str:
 @router.post("/chat-image")
 async def analyze_chat_image(
     file: UploadFile = File(...),
-    user_id: str = Depends(current_user_id),
+    user_id: str = Depends(require_consent("ai_processing")),
 ) -> dict:
     del user_id  # identity is enforced, analysis is stateless
     content = await read_limited(file)

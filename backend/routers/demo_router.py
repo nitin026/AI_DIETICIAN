@@ -47,6 +47,24 @@ async def get_personas() -> dict[str, Any]:
     return {"personas": list_personas()}
 
 
+def _create_demo_account(user_id: str, name: str) -> None:
+    """
+    A real (password-less, unusable-to-log-in) account row, so the demo token
+    passes the same account checks as everyone else's.
+    """
+    import secrets
+
+    from backend.models.db_models import User
+    from backend.services.auth_service import hash_password
+    from backend.services.database import SessionLocal
+
+    with SessionLocal() as db:
+        db.add(User(id=user_id, email=f"{user_id}@demo.invalid", name=name,
+                    password_hash=hash_password(secrets.token_urlsafe(32)),
+                    onboarding_completed=True))
+        db.commit()
+
+
 @router.get("/status")
 async def demo_status() -> dict[str, bool]:
     """Whether demo personas are offered here; the frontend hides the button when not."""
@@ -81,6 +99,7 @@ async def activate_persona_endpoint(
     # history, and every call appended another 14 logs to the same account.
     # The id is still server-chosen: no caller-supplied target (see above).
     session_user_id = f"demo-{resolved_id}-{uuid.uuid4().hex[:12]}"
+    _create_demo_account(session_user_id, PERSONAS[resolved_id]["name"])
     result = activate_persona(resolved_id, target_user_id=session_user_id)
     persona = PERSONAS[resolved_id]
     active_uid = result["user_id"]

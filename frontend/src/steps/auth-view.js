@@ -51,6 +51,31 @@ export function renderAuth(root, onAuthenticated) {
                 <label for="authConfirmPassword" style="display:block;margin-bottom:0.35rem;font-weight:600;">Confirm Password</label>
                 <input type="password" id="authConfirmPassword" class="form-control" placeholder="Re-enter your password" required autocomplete="new-password" style="width:100%;padding:0.7rem;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-input);color:var(--text-primary);" />
               </div>
+
+              <!-- Itemised consent (DPDP Act 2023 s.6). Each is separate; only
+                   the first is needed to run the service at all. -->
+              <fieldset class="consent-box" style="border:1px solid var(--border-subtle);border-radius:var(--radius-sm);padding:0.75rem;margin-bottom:1.25rem;">
+                <legend style="font-weight:600;padding:0 0.25rem;">Your privacy choices</legend>
+                <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:0.5rem;">
+                  <input type="checkbox" id="consentCore" required />
+                  <span>Store my health details to run my nutrition plan <strong>(required)</strong></span>
+                </label>
+                <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:0.5rem;">
+                  <input type="checkbox" id="consentAi" />
+                  <span>Use AI providers for meal plans, the coach and photo/report reading (they never get my name or contact details)</span>
+                </label>
+                <label style="display:flex;gap:8px;align-items:flex-start;margin-bottom:0.5rem;">
+                  <input type="checkbox" id="consentReminders" />
+                  <span>Send me reminders</span>
+                </label>
+                <label style="display:flex;gap:8px;align-items:flex-start;">
+                  <input type="checkbox" id="consentResearch" />
+                  <span>Use my de-identified data to improve the service</span>
+                </label>
+                <p style="font-size:0.8rem;margin:0.5rem 0 0;">
+                  <a href="privacy.html" target="_blank" rel="noopener">Read the privacy notice</a> — who receives your data, for what, and your rights. You can change these any time.
+                </p>
+              </fieldset>
             ` : ''}
 
             <button type="submit" id="authSubmitBtn" class="btn btn-primary" style="width:100%;padding:0.75rem;font-size:1rem;font-weight:600;display:flex;align-items:center;justify-content:center;gap:0.5rem;">
@@ -114,6 +139,10 @@ export function renderAuth(root, onAuthenticated) {
           showError('Passwords do not match.');
           return;
         }
+        if (!root.querySelector('#consentCore').checked) {
+          showError('Please agree to the first item: without storing your details the service cannot work.');
+          return;
+        }
       }
 
       submitBtn.disabled = true;
@@ -121,7 +150,15 @@ export function renderAuth(root, onAuthenticated) {
 
       try {
         const endpoint = isSignUp ? '/api/auth/signup' : '/api/auth/login';
-        const payload = isSignUp ? { email, password, name } : { email, password };
+        const payload = isSignUp ? {
+          email, password, name,
+          consents: {
+            core_service: true,
+            ai_processing: root.querySelector('#consentAi').checked,
+            reminders: root.querySelector('#consentReminders').checked,
+            research: root.querySelector('#consentResearch').checked,
+          },
+        } : { email, password };
 
         const resp = await postJSON(endpoint, payload, { silent: true, throwOnError: true });
 

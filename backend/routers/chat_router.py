@@ -522,10 +522,29 @@ def _red_flag_reply(request: ChatRequest, user_id: str) -> ChatResponse | None:
     )
 
 
+AI_OFF_MESSAGE = (
+    "The AI coach is switched off in your privacy settings, so this question was not sent to an AI provider. You can turn it on in Settings, or use “Ask a dietitian” to reach the clinic team."
+)
+
+
+def _ai_off_reply(request: ChatRequest, user_id: str) -> ChatResponse | None:
+    """No model call when the user has refused AI processing (DPDP consent)."""
+    from backend.services import consent_service
+
+    if consent_service.has(user_id, "ai_processing"):
+        return None
+    return ChatResponse(user_id=user_id, message_id="", answer=AI_OFF_MESSAGE,
+                        warnings=[], suggested_actions=[], detected_language="en")
+
+
 async def _answer(request: ChatRequest, user_id: str) -> ChatResponse:
+    # Emergencies are answered by fixed rules, so they work with AI switched off.
     flagged = _red_flag_reply(request, user_id)
     if flagged is not None:
         return flagged
+    ai_off = _ai_off_reply(request, user_id)
+    if ai_off is not None:
+        return ai_off
     turn = await _prepare_turn(request, user_id)
     return await _finish_turn(turn, await _generate_answer(turn))
 
@@ -590,6 +609,12 @@ async def chat_stream(
                                "warnings": flagged.warnings, "red_flag": flagged.red_flag})
             yield sse("delta", {"text": flagged.answer})
             yield sse("done", {"message_id": flagged.message_id, "complete": True})
+            return
+        ai_off = _ai_off_reply(request, owner)
+        if ai_off is not None:
+            yield sse("meta", {"streamed": False, "detected_language": "en", "warnings": []})
+            yield sse("delta", {"text": ai_off.answer})
+            yield sse("done", {"message_id": None, "complete": True})
             return
         try:
             turn = await _prepare_turn(request, owner)

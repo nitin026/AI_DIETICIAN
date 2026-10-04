@@ -64,6 +64,10 @@ def _meal_plan_concurrency() -> int:
 RECIPE_LOOKUP_CONCURRENCY = 8
 
 
+class ConsentDeclined(Exception):
+    """The person has refused AI processing; use the template week."""
+
+
 class MealPlannerAgent:
     """Generate a fully LLM-driven week, one day at a time to prevent truncation."""
 
@@ -73,6 +77,7 @@ class MealPlannerAgent:
         preference_profile: PreferenceProfile,
         daily_targets: dict,
         progress: Callable[[int, int], None] | None = None,
+        allow_llm: bool = True,
     ) -> MealPlanResponse:
         """
         Build the week.
@@ -117,6 +122,8 @@ class MealPlannerAgent:
             nonlocal fallback_week, completed
             async with semaphore:
                 try:
+                    if not allow_llm:
+                        raise ConsentDeclined()
                     day_plan = await self._generate_day(
                         day_name=day_name,
                         day_number=day_number,
@@ -293,6 +300,8 @@ class MealPlannerAgent:
             if status in (401, 403):
                 return "the AI provider rejected our credentials"
             return f"the AI provider returned HTTP {status}"
+        if isinstance(exc, ConsentDeclined):
+            return "AI processing is switched off in your privacy settings"
         if isinstance(exc, httpx.TimeoutException):
             return "the AI provider timed out"
         if isinstance(exc, httpx.NetworkError):

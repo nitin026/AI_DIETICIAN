@@ -4,7 +4,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field
 
-from backend.deps import assert_can_access, current_user_id
+from backend.deps import require_consent, assert_can_access, current_user_id
 from backend.models.request_models import UserId
 from backend.services.language_service import transcribe_audio
 from backend.services.voice_assistant_service import handle_voice_query
@@ -22,7 +22,7 @@ class VoiceAssistantRequest(BaseModel):
 async def transcribe_voice(
     file: UploadFile = File(...),
     source_language: str | None = Form(default=None),
-    user_id: str = Depends(current_user_id),
+    user_id: str = Depends(require_consent("ai_processing")),
 ) -> dict:
     content = await file.read()
     if not content:
@@ -42,6 +42,14 @@ async def voice_assistant(
 ) -> dict:
     payload = request.model_dump()
     payload["user_id"] = assert_can_access(request.user_id, auth_id)
+    from backend.services import consent_service, red_flags
+
+    if not consent_service.has(payload["user_id"], "ai_processing"):
+        transcript = payload.get("transcript") or payload.get("message") or ""
+        flag = red_flags.screen(transcript)
+        return {"transcript": transcript, "intent": "medical_risk" if flag else "ai_off",
+                "risk_level": "high" if flag else "low", "answered_by_model": False,
+                "answer": flag.message if flag else "The AI coach is switched off in your privacy settings, so this question was not sent to an AI provider. You can turn it on in Settings, or use “Ask a dietitian” to reach the clinic team."}
     try:
         return await handle_voice_query(payload)
     except ValueError as exc:

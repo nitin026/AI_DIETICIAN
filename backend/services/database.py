@@ -213,13 +213,24 @@ def _alembic_is_managing() -> bool:
 #: stays silently out of date until the first query against it fails. These are
 #: replayed additively on SQLite startup. Production goes through Alembic.
 _SQLITE_ADDITIVE_COLUMNS: dict[str, dict[str, str]] = {
-    "users": {"role": "VARCHAR(32) NOT NULL DEFAULT 'patient'"},
+    "users": {
+        "role": "VARCHAR(32) NOT NULL DEFAULT 'patient'",
+        # Phase 5 (migration 0002_phase5).
+        "registration_number": "VARCHAR(64)",
+        "registration_council": "VARCHAR(80)",
+        "registration_verified": "BOOLEAN NOT NULL DEFAULT 0",
+        "timezone": "VARCHAR(40) NOT NULL DEFAULT 'Asia/Kolkata'",
+        "sessions_valid_after": "DATETIME",
+    },
 }
 
 #: Tables added after release. create_all() builds them, but only for a database
 #: it can see; this list exists so the intent is written down next to the
 #: columns rather than being implicit in the model imports.
-_POST_RELEASE_TABLES = ("revoked_tokens",)
+_POST_RELEASE_TABLES = (
+    "revoked_tokens", "consents", "clinics", "clinic_memberships", "care_team",
+    "observations", "audit_events",
+)
 
 
 def _apply_sqlite_additive_columns() -> None:

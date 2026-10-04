@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Privacy notice — AI Dietitian</title>
+  <!-- DPDP Act 2023 s.5 and DPDP Rules 2025 r.3: a notice that stands on its
+       own, in clear language, itemising data, purposes and rights, available
+       in English and in a language of the Eighth Schedule. Items in
+       [square brackets] must be completed before launch (docs/REGULATORY.md). -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Noto+Sans+Devanagari:wght@400;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="assets/css/custom_theme.css" />
+  <style>
+    body { background: var(--bg-page, #fff); color: var(--text-primary, #111); }
+    main { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; line-height: 1.6; }
+    h1 { margin-bottom: 4px; }
+    h2 { margin-top: 2rem; font-size: 1.2rem; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    th, td { text-align: left; vertical-align: top; padding: 8px; border-bottom: 1px solid var(--border-subtle, #ddd); }
+    .lang-switch { display: flex; gap: 8px; margin: 12px 0 20px; }
+    .lang-switch button { padding: 6px 14px; border-radius: 6px; border: 1px solid var(--border-subtle, #ccc); background: none; color: inherit; cursor: pointer; }
+    .lang-switch button[aria-pressed="true"] { background: var(--primary, #15803d); color: #fff; border-color: transparent; }
+    [lang="hi"] { font-family: 'Noto Sans Devanagari', 'Inter', sans-serif; }
+    .todo { background: #fff3cd; color: #664d03; padding: 0 4px; border-radius: 3px; }
+    @media (max-width: 560px) { table, tbody, tr, td, th { display: block; } thead { display: none; } td { border: none; padding: 2px 0; } tr { border-bottom: 1px solid var(--border-subtle, #ddd); padding: 8px 0; } }
+  </style>
+</head>
+<body>
+<main>
+  <div class="lang-switch" role="group" aria-label="Language / भाषा">
+    <button type="button" data-lang="en" aria-pressed="true">English</button>
+    <button type="button" data-lang="hi" aria-pressed="false">हिन्दी</button>
+  </div>
+
+  <!-- ───────────────────────────── English ───────────────────────────── -->
+  <article lang="en" id="notice-en">
+    <h1>Privacy notice</h1>
+    <p><small>Version 2026-10 · <a href="index.html">Back to the app</a></small></p>
+
+    <p>AI Dietitian helps you plan what to eat. To do that it needs some of your health details. This notice says
+      what we collect, why, who else receives it, and what you can do about it. It follows India's Digital Personal
+      Data Protection Act, 2023 and the DPDP Rules, 2025.</p>
+    <p><strong>AI Dietitian is not a doctor and does not diagnose or treat illness.</strong> In an emergency call
+      <strong>112</strong> (ambulance <strong>108</strong>; mental-health helpline Tele-MANAS <strong>14416</strong>).</p>
+
+    <h2>What we collect</h2>
+    <ul>
+      <li><strong>Account:</strong> name, email, password (stored only as a one-way hash).</li>
+      <li><strong>Health profile:</strong> age, sex, height, weight, waist, activity, goal, health conditions,
+        medicines, pregnancy or breastfeeding, lab values you enter or upload.</li>
+      <li><strong>Food preferences:</strong> diet (for example Jain, vegetarian), allergies, fasting days,
+        cuisine, budget.</li>
+      <li><strong>What you do in the app:</strong> meal plans, food logs, chat messages, photos of meals,
+        reports you upload, voice recordings you send.</li>
+      <li><strong>Security records:</strong> sign-ins, consent changes and data exports, with the network address.</li>
+    </ul>
+
+    <h2>What we use it for — and your choices</h2>
+    <table>
+      <thead><tr><th>Purpose</th><th>What happens</th><th>Your choice</th></tr></thead>
+      <tbody>
+        <tr><td>Run my nutrition plan</td><td>Store your profile and logs to calculate targets and plans.</td><td>Required to use the app</td></tr>
+        <tr><td>Use AI providers</td><td>Send health details — never your name or contact details — to the AI providers below for meal plans, coach answers and reading photos or reports.</td><td>Optional. If off, plans use standard templates and the AI coach is off.</td></tr>
+        <tr><td>Share with my care team</td><td>Let the clinicians you are linked with see your profile, logs and messages.</td><td>Optional</td></tr>
+        <tr><td>Reminders</td><td>Send meal, water and check-in reminders.</td><td>Optional</td></tr>
+        <tr><td>Improve the service</td><td>Use your data, with identity removed, to test and improve accuracy.</td><td>Optional</td></tr>
+      </tbody>
+    </table>
+    <p>Change any choice at any time in <em>Privacy &amp; data</em> in the app. Withdrawing is as easy as giving, and
+      takes effect immediately.</p>
+
+    <h2>Who else receives data</h2>
+    <table>
+      <thead><tr><th>Who</th><th>What</th><th>Where</th></tr></thead>
+      <tbody>
+        <tr><td>Groq (AI text)</td><td>Health profile, targets, questions</td><td>United States</td></tr>
+        <tr><td>Google Gemini (AI text, photos, reports)</td><td>The same, plus meal photos (location data removed) and reports you upload. A report may show your name — cover it if you prefer.</td><td>[Region to be confirmed]</td></tr>
+        <tr><td>[Hosting provider]</td><td>Everything, stored on our behalf</td><td>[Region]</td></tr>
+      </tbody>
+    </table>
+    <p>Emergency messages are answered by fixed rules and are never sent to an AI provider. We do not sell your
+      data or use it for advertising.</p>
+
+    <h2>How long we keep it</h2>
+    <ul>
+      <li>Chat messages: 1 year, then deleted automatically.</li>
+      <li>Security records: 2 years.</li>
+      <li>Everything else: until you delete your account.</li>
+    </ul>
+
+    <h2>Your rights</h2>
+    <ul>
+      <li><strong>Access:</strong> download a copy of all your data (<em>Privacy &amp; data → Download my data</em>).</li>
+      <li><strong>Correction:</strong> edit your profile at any time.</li>
+      <li><strong>Erasure:</strong> delete your account and all its data (<em>Privacy &amp; data → Delete my account</em>).</li>
+      <li><strong>Withdraw consent</strong> for any optional purpose.</li>
+      <li><strong>Nominate</strong> someone to act for you if you die or cannot act — write to the grievance officer.</li>
+      <li><strong>Complain</strong> to our grievance officer; if not resolved, to the Data Protection Board of India.</li>
+    </ul>
+
+    <h2>Children</h2>
+    <p>Anyone under 18 may use the app only with a parent's or guardian's consent, given in <em>Privacy &amp; data</em>.
+      We do not track children's behaviour or show them advertising.</p>
+
+    <h2>Grievance officer</h2>
+    <p><span class="todo">[Name]</span>, <span class="todo">[email]</span>, <span class="todo">[postal address]</span>.
+      We reply within 30 days.</p>
+  </article>
+
+  <!-- ───────────────────────────── हिन्दी ───────────────────────────── -->
+  <article lang="hi" id="notice-hi" hidden>
+    <h1>गोपनीयता सूचना</h1>
+    <p><small>संस्करण 2026-10 · <a href="index.html">ऐप पर वापस जाएँ</a></small></p>
+
+    <p>AI Dietitian आपको यह तय करने में मदद करता है कि क्या खाएँ। इसके लिए आपकी कुछ स्वास्थ्य जानकारी चाहिए। यह सूचना बताती है
+      कि हम क्या लेते हैं, क्यों लेते हैं, और किसे देते हैं, और इस पर आपके क्या अधिकार हैं। यह डिजिटल व्यक्तिगत डेटा संरक्षण अधिनियम, 2023
+      और DPDP नियम, 2025 के अनुसार है।</p>
+    <p><strong>AI Dietitian डॉक्टर नहीं है और बीमारी का निदान या इलाज नहीं करता।</strong> आपात स्थिति में <strong>112</strong>
+      पर कॉल करें (एम्बुलेंस <strong>108</strong>; मानसिक स्वास्थ्य हेल्पलाइन टेली-मानस <strong>14416</strong>)।</p>
+
+    <h2>हम क्या लेते हैं</h2>
+    <ul>
+      <li><strong>खाता:</strong> नाम, ईमेल, पासवर्ड (केवल एकतरफ़ा हैश के रूप में)।</li>
+      <li><strong>स्वास्थ्य प्रोफ़ाइल:</strong> उम्र, लिंग, लंबाई, वज़न, कमर, गतिविधि, लक्ष्य, बीमारियाँ, दवाइयाँ,
+        गर्भावस्था या स्तनपान, आपकी डाली या अपलोड की गई जाँच रिपोर्ट।</li>
+      <li><strong>खान-पान की पसंद:</strong> आहार (जैसे जैन, शाकाहारी), एलर्जी, व्रत के दिन, व्यंजन, बजट।</li>
+      <li><strong>ऐप में आपकी गतिविधि:</strong> भोजन योजना, खाने का लॉग, चैट संदेश, भोजन की फ़ोटो, रिपोर्ट, आवाज़ रिकॉर्डिंग।</li>
+      <li><strong>सुरक्षा रिकॉर्ड:</strong> साइन-इन, सहमति में बदलाव, डेटा डाउनलोड — नेटवर्क पते के साथ।</li>
+    </ul>
+
+    <h2>उपयोग का उद्देश्य — और आपकी पसंद</h2>
+    <table>
+      <thead><tr><th>उद्देश्य</th><th>क्या होता है</th><th>आपकी पसंद</th></tr></thead>
+      <tbody>
+        <tr><td>मेरी पोषण योजना चलाना</td><td>लक्ष्य और योजना बनाने के लिए प्रोफ़ाइल और लॉग सहेजना।</td><td>ऐप के लिए ज़रूरी</td></tr>
+        <tr><td>AI प्रदाताओं का उपयोग</td><td>स्वास्थ्य जानकारी — आपका नाम या संपर्क कभी नहीं — नीचे दिए AI प्रदाताओं को भेजना, ताकि भोजन योजना, कोच के जवाब और फ़ोटो/रिपोर्ट पढ़ी जा सकें।</td><td>वैकल्पिक। बंद होने पर योजनाएँ मानक टेम्पलेट से बनेंगी और AI कोच बंद रहेगा।</td></tr>
+        <tr><td>मेरी देखभाल टीम से साझा करना</td><td>आपसे जुड़े चिकित्सक आपकी प्रोफ़ाइल, लॉग और संदेश देख सकें।</td><td>वैकल्पिक</td></tr>
+        <tr><td>रिमाइंडर</td><td>भोजन, पानी और जाँच के रिमाइंडर भेजना।</td><td>वैकल्पिक</td></tr>
+        <tr><td>सेवा सुधारना</td><td>पहचान हटाकर आपके डेटा से सटीकता की जाँच और सुधार।</td><td>वैकल्पिक</td></tr>
+      </tbody>
+    </table>
+    <p>ऐप में <em>गोपनीयता और डेटा</em> में जाकर कभी भी कोई भी पसंद बदलें। सहमति वापस लेना उतना ही आसान है जितना देना, और तुरंत लागू होता है।</p>
+
+    <h2>डेटा और किसे मिलता है</h2>
+    <table>
+      <thead><tr><th>कौन</th><th>क्या</th><th>कहाँ</th></tr></thead>
+      <tbody>
+        <tr><td>Groq (AI टेक्स्ट)</td><td>स्वास्थ्य प्रोफ़ाइल, लक्ष्य, प्रश्न</td><td>संयुक्त राज्य अमेरिका</td></tr>
+        <tr><td>Google Gemini (AI टेक्स्ट, फ़ोटो, रिपोर्ट)</td><td>ऊपर जैसा, साथ में भोजन की फ़ोटो (स्थान जानकारी हटाकर) और आपकी रिपोर्ट। रिपोर्ट में आपका नाम हो सकता है — चाहें तो उसे ढक दें।</td><td>[क्षेत्र तय होना बाकी]</td></tr>
+        <tr><td>[होस्टिंग प्रदाता]</td><td>सब कुछ, हमारी ओर से संग्रहीत</td><td>[क्षेत्र]</td></tr>
+      </tbody>
+    </table>
+    <p>आपात संदेशों का जवाब तय नियमों से दिया जाता है, वे किसी AI प्रदाता को नहीं भेजे जाते। हम आपका डेटा बेचते नहीं हैं और विज्ञापन के लिए उपयोग नहीं करते।</p>
+
+    <h2>कितने समय तक रखते हैं</h2>
+    <ul>
+      <li>चैट संदेश: 1 वर्ष, फिर अपने-आप हट जाते हैं।</li>
+      <li>सुरक्षा रिकॉर्ड: 2 वर्ष।</li>
+      <li>बाकी सब: जब तक आप अपना खाता नहीं हटाते।</li>
+    </ul>
+
+    <h2>आपके अधिकार</h2>
+    <ul>
+      <li><strong>पहुँच:</strong> अपने सारे डेटा की कॉपी डाउनलोड करें (<em>गोपनीयता और डेटा → मेरा डेटा डाउनलोड करें</em>)।</li>
+      <li><strong>सुधार:</strong> कभी भी अपनी प्रोफ़ाइल बदलें।</li>
+      <li><strong>मिटाना:</strong> अपना खाता और उसका सारा डेटा हटाएँ (<em>गोपनीयता और डेटा → मेरा खाता हटाएँ</em>)।</li>
+      <li>किसी भी वैकल्पिक उद्देश्य के लिए <strong>सहमति वापस लें</strong>।</li>
+      <li>आपकी मृत्यु या असमर्थता की स्थिति में आपकी ओर से काम करने के लिए किसी को <strong>नामित करें</strong> — शिकायत अधिकारी को लिखें।</li>
+      <li>हमारे शिकायत अधिकारी से <strong>शिकायत करें</strong>; समाधान न हो तो भारतीय डेटा संरक्षण बोर्ड से।</li>
+    </ul>
+
+    <h2>बच्चे</h2>
+    <p>18 वर्ष से कम उम्र के लोग केवल माता-पिता या अभिभावक की सहमति से ऐप का उपयोग कर सकते हैं, जो <em>गोपनीयता और डेटा</em> में दी जाती है।
+      हम बच्चों के व्यवहार पर नज़र नहीं रखते और उन्हें विज्ञापन नहीं दिखाते।</p>
+
+    <h2>शिकायत अधिकारी</h2>
+    <p><span class="todo">[नाम]</span>, <span class="todo">[ईमेल]</span>, <span class="todo">[डाक पता]</span>।
+      हम 30 दिनों के भीतर जवाब देते हैं।</p>
+  </article>
+</main>
+<script>
+  (function () {
+    var buttons = document.querySelectorAll('.lang-switch button');
+    function show(lang) {
+      document.getElementById('notice-en').hidden = lang !== 'en';
+      document.getElementById('notice-hi').hidden = lang !== 'hi';
+      document.documentElement.lang = lang;
+      buttons.forEach(function (b) { b.setAttribute('aria-pressed', String(b.dataset.lang === lang)); });
+    }
+    buttons.forEach(function (b) { b.addEventListener('click', function () { show(b.dataset.lang); }); });
+    try {
+      var saved = localStorage.getItem('aiDietitian.uiLang');
+      if (saved === 'hi' || /^hi\b/.test(navigator.language || '')) show('hi');
+    } catch (e) { /* storage blocked: stay in English */ }
+  })();
+</script>
+</body>
+</html>

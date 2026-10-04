@@ -72,6 +72,7 @@ const STRINGS = {
     'nav.doctor': 'Doctor View',
     'nav.observability': 'System Health',
     'nav.metabolic': 'Metabolic Lab',
+    'nav.privacy': 'Privacy & data',
     'nav.logout': 'Logout',
 
     'wizard.profile': 'Profile',
@@ -369,6 +370,7 @@ const STRINGS = {
     'nav.doctor': 'डॉक्टर व्यू',
     'nav.observability': 'सिस्टम स्थिति',
     'nav.metabolic': 'मेटाबोलिक लैब',
+    'nav.privacy': 'गोपनीयता और डेटा',
     'nav.logout': 'लॉग आउट',
 
     'wizard.profile': 'प्रोफ़ाइल',

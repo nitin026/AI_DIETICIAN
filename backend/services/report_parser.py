@@ -310,6 +310,7 @@ async def extract_biomarkers_from_file(
     filename: str,
     content_type: str | None = None,
     warnings: list[str] | None = None,
+    allow_ai: bool = True,
 ) -> BiomarkerData:
     """
     Extract biomarkers using Gemini 2.5 Flash when available, then regex fallback.
@@ -319,6 +320,9 @@ async def extract_biomarkers_from_file(
     them.
     """
     content_type = content_type or _guess_mime_type(filename)
+    if not allow_ai:
+        # The person has refused AI processing: read the text locally only.
+        return _extract_with_regex(_extract_text_locally(content, filename), warnings=warnings)
     try:
         extracted = await _extract_with_gemini(content, filename, content_type)
     except Exception as exc:

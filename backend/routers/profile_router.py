@@ -53,6 +53,20 @@ async def get_profile(user_id: str = Depends(current_user_id)) -> dict[str, Any]
 
 @router.put("")
 async def put_profile(update: ProfileUpdate, user_id: str = Depends(current_user_id)) -> dict[str, Any]:
+    # DPDP Act 2023 s.9: a child's data needs a parent's or guardian's consent.
+    # This records an attestation; *verifiable* consent (e.g. DigiLocker-based)
+    # is required before launch to minors and is noted in docs/REGULATORY.md.
+    from fastapi import HTTPException
+
+    from backend.services import consent_service
+
+    if update.health_profile.age < 18 and not consent_service.current(user_id).get(
+            "guardian_consent", {}).get("granted"):
+        raise HTTPException(status_code=403, detail={
+            "code": "guardian_consent_required",
+            "message": "For anyone under 18, a parent or guardian must give consent first "
+                       "(Settings > Privacy).",
+        })
     record = {"health_profile": update.health_profile.model_dump(mode="json")}
     if update.preference_profile is not None:
         record["preference_profile"] = update.preference_profile.model_dump(mode="json")

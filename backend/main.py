@@ -48,6 +48,7 @@ from backend.routers import (
     profile_router,
     food_log_router,
     care_router,
+    me_router,
 )
 
 configure_logger()
@@ -88,8 +89,21 @@ async def lifespan(app: FastAPI):
 
     warm_task = asyncio.create_task(_warm_vector_store())
 
+    # Retention: once at start-up, then daily.
+    async def _retention_loop() -> None:
+        from backend.services.retention import purge_expired
+        while True:
+            try:
+                await asyncio.to_thread(purge_expired)
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Retention purge failed: {}", type(exc).__name__)
+            await asyncio.sleep(24 * 60 * 60)
+
+    retention_task = asyncio.create_task(_retention_loop())
+
     yield
 
+    retention_task.cancel()
     warm_task.cancel()
     logger.info("Shutting down AI Dietitian API …")
 
@@ -170,6 +184,7 @@ app.include_router(demo_router.router, prefix="/api/demo", tags=["Investor Demo"
 app.include_router(profile_router.router, prefix="/api/profile", tags=["Profile"])
 app.include_router(food_log_router.router, prefix="/api/food", tags=["Food log"])
 app.include_router(care_router.router, prefix="/api/care", tags=["Care team"])
+app.include_router(me_router.router, prefix="/api/me", tags=["My data"])
 
 # ── Global exception handler ────────────────────────────────────────────────
 @app.exception_handler(Exception)

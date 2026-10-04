@@ -68,12 +68,14 @@ async def generate_meal_plan(
     typically well under a minute. For slow providers or flaky networks prefer
     POST /generate-meal-plan/async, which returns immediately with a job id.
     """
-    del user_id  # identity enforced; the plan itself is derived from the body
+    from backend.services import consent_service
+
     targets = _resolve_targets(request)
     return await planner.generate(
         health_profile=request.health_profile,
         preference_profile=request.preference_profile,
         daily_targets=targets,
+        allow_llm=consent_service.has(user_id, "ai_processing"),
     )
 
 
@@ -104,11 +106,14 @@ async def generate_meal_plan_async(
                 "percent": 5 + int(85 * done / total),
             })
 
+        from backend.services import consent_service
+
         plan = await planner.generate(
             health_profile=request.health_profile,
             preference_profile=request.preference_profile,
             daily_targets=targets,
             progress=on_progress,
+            allow_llm=consent_service.has(user_id, "ai_processing"),
         )
         job.touch(progress={"stage": "finalising", "percent": 95})
         return plan.model_dump()

@@ -166,7 +166,41 @@ async def current_user_id(
         raise _INVALID_TOKEN
     if is_revoked(db, payload.get("jti")):
         raise _REVOKED_TOKEN
+    # The token alone used to be enough: a deactivated or deleted account, or
+    # a token from before a password change, kept full access until expiry.
+    user = db.get(User, str(payload["sub"]))
+    if user is None or not user.is_active:
+        raise _INVALID_TOKEN
+    if user.sessions_valid_after is not None:
+        issued = payload.get("iat")
+        cutoff = user.sessions_valid_after
+        if cutoff.tzinfo is None:
+            from datetime import timezone as _tz
+            cutoff = cutoff.replace(tzinfo=_tz.utc)
+        if issued is None or int(issued) < int(cutoff.timestamp()):
+            raise _REVOKED_TOKEN
     return str(payload["sub"])
+
+
+def require_consent(purpose: str):
+    """
+    Dependency factory: refuse when the caller has refused or withdrawn
+    consent for `purpose` (DPDP Act 2023 s.6). Accounts that were never asked
+    pass until they answer; see services/consent_service.has.
+    """
+    async def dependency(user_id: str = Depends(current_user_id)) -> str:
+        from backend.services import consent_service
+
+        if not consent_service.has(user_id, purpose):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={"code": "consent_required", "purpose": purpose,
+                        "message": "This feature uses AI providers, which you have switched off "
+                                   "in your privacy settings."},
+            )
+        return user_id
+
+    return dependency
 
 
 async def require_clinician(user: User = Depends(get_current_user)) -> User:

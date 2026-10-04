@@ -66,6 +66,9 @@ class User(Base):
     registration_verified: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     #: "Today" is computed in this zone (check-ins, logs, streaks).
     timezone: Mapped[str] = mapped_column(String(40), default="Asia/Kolkata", server_default="Asia/Kolkata")
+    #: Tokens issued before this instant are refused: set on password change
+    #: and account deletion, so "sign out everywhere" really does.
+    sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

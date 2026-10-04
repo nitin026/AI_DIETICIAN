@@ -33,6 +33,7 @@ import { renderCommunications } from './steps/step9-communications.js';
 import { renderDoctor } from './steps/step10-doctor.js';
 import { renderObservability } from './steps/step11-observability.js';
 import { renderMetabolicLab } from './steps/metabolic-view.js';
+import { renderPrivacy } from './steps/privacy-view.js';
 import { toast } from './toast.js';
 
 /* ── Steps ─────────────────────────────────────────────────────────── */
@@ -51,6 +52,7 @@ const STEPS = [
   { id: 9,  icon: '📞', key: 'nav.communications', render: renderCommunications, group: 'clinic' },
   { id: 10, icon: '👨‍⚕️', key: 'nav.doctor',        render: renderDoctor,        group: 'clinic' },
   { id: 11, icon: '🔍', key: 'nav.observability',  render: renderObservability, group: 'clinic' },
+  { id: 13, icon: '🔒', key: 'nav.privacy',        render: renderPrivacy,       group: 'account' },
 ];
 
 const GROUP_LABELS = {
@@ -58,6 +60,7 @@ const GROUP_LABELS = {
   plan:     { en: 'Build your plan', hi: 'अपनी योजना बनाएँ' },
   daily:    { en: 'Every day',       hi: 'रोज़मर्रा' },
   clinic:   { en: 'Clinic tools',    hi: 'क्लिनिक टूल' },
+  account:  { en: 'Your account',    hi: 'आपका खाता' },
 };
 
 /**
@@ -226,7 +229,7 @@ function renderCurrentStep() {
           goToStep(0);
         });
       } else {
-        goToStep(0);
+        needsConsentReview().then((needed) => goToStep(needed ? PRIVACY_STEP : 0));
       }
     });
     return;
@@ -582,12 +585,24 @@ export async function loadSavedProfile() {
   if (saved.nutrients) state.nutrientResponse = saved.nutrients;
 }
 
+/**
+ * Accounts created before itemised consent existed (or before a new notice
+ * version) are taken to the privacy screen once to review their choices
+ * (DPDP Act 2023 s.6; notice changes need fresh consent).
+ */
+const PRIVACY_STEP = 13;
+async function needsConsentReview() {
+  const view = await getJSON('/api/me/consents', { silent: true });
+  return Boolean(view && view.needs_consent);
+}
+
 async function restoreSession() {
   if (!isAuthenticated()) return;
   const me = await getJSON('/api/auth/me', { silent: true });
   if (me && me.id) {
     setAuthSession(null, me);
     await loadSavedProfile();
+    if (me.onboarding_completed && await needsConsentReview()) state.step = PRIVACY_STEP;
     renderChrome();
     initSidebar();
     renderCurrentStep();
