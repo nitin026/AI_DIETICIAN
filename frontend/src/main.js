@@ -546,13 +546,28 @@ restoreSession();
  * showing a signed-in interface on top of a dead session would just produce a
  * screen full of failed requests.
  */
+/**
+ * The saved profile and freshly computed targets. Nothing loaded these after
+ * a reload, so the dashboard fell back to 2000 kcal and a BMI computed from
+ * 170 cm / 70 kg, and other steps posted an empty profile and got a 422.
+ */
+export async function loadSavedProfile() {
+  const saved = await getJSON('/api/profile', { silent: true });
+  if (!saved) return;
+  if (saved.health_profile) state.healthProfile = saved.health_profile;
+  if (saved.preference_profile) state.preferenceProfile = saved.preference_profile;
+  if (saved.nutrients) state.nutrientResponse = saved.nutrients;
+}
+
 async function restoreSession() {
   if (!isAuthenticated()) return;
   const me = await getJSON('/api/auth/me', { silent: true });
   if (me && me.id) {
     setAuthSession(null, me);
+    await loadSavedProfile();
     renderChrome();
     initSidebar();
+    renderCurrentStep();
     return;
   }
   clearAuthSession();

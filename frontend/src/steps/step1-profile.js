@@ -1,5 +1,5 @@
 // src/steps/step1-profile.js
-import { postFile, escapeHtml, toast } from '../api.js';
+import { postFile, putJSON, escapeHtml, toast } from '../api.js';
 import { state } from '../state.js';
 import { goToStep, renderWizardStepper } from '../main.js';
 import { t } from '../i18n.js';
@@ -334,7 +334,7 @@ export function renderProfile(root) {
 
   /* ── Save ────────────────────────────────────────────────────────── */
 
-  document.getElementById('saveProfileBtn').addEventListener('click', () => {
+  document.getElementById('saveProfileBtn').addEventListener('click', async () => {
     const occupation = document.getElementById('profileOccupation').value.trim();
     if (occupation.length < 2) {
       toast.warning('Please enter your occupation — it helps estimate your activity level.');
@@ -393,6 +393,15 @@ export function renderProfile(root) {
     };
 
     state.nutrientResponse = null;   // profile changed: old targets are stale
+    // Saved on the server so a reload does not lose it. A rejected profile
+    // (e.g. an implausible BMI) is reported by putJSON and the step stays put.
+    const saved = await putJSON('/api/profile', {
+      health_profile: state.healthProfile,
+      preference_profile: state.preferenceProfile && Object.keys(state.preferenceProfile).length
+        ? state.preferenceProfile : null,
+    });
+    if (!saved) return;
+    state.nutrientResponse = saved.nutrients;
     goToStep(2);
   });
 

@@ -5,6 +5,7 @@
  */
 
 import { getJSON, postJSON, postFileWithData, escapeHtml, toast } from '../api.js';
+import { todayIST } from '../ui.js';
 import { getCurrentUser } from '../session.js';
 import { state } from '../state.js';
 
@@ -67,13 +68,29 @@ export function renderDashboard(root, onNavigate) {
 
   async function loadDashboardData() {
     try {
+      // Without a profile there is nothing true to show. This used to render
+      // 2000 kcal and a BMI from 170 cm / 70 kg, so everyone was "Overweight".
+      if (!state.healthProfile?.weight_kg || !state.healthProfile?.height_cm) {
+        root.querySelector('#dashLoading').style.display = 'none';
+        const content = root.querySelector('#dashContent');
+        content.style.display = 'block';
+        content.innerHTML = `
+          <div class="section-card" style="text-align:center;">
+            <h2>Complete your profile</h2>
+            <p class="text-muted">Your targets are calculated from your age, height, weight,
+              activity and health. Add them to see your day.</p>
+            <button type="button" class="btn btn-primary" id="dashGoProfile">Set up my profile</button>
+          </div>`;
+        content.querySelector('#dashGoProfile')?.addEventListener('click', () => nav?.(1));
+        return;
+      }
       // 1. Fetch adherence logs for today and gut diversity in parallel
       const [rawAdherence, rawGut] = await Promise.all([
         getJSON(`/adherence/${encodeURIComponent(state.userId)}`),
         getJSON(`/api/metabolic/gut-diversity/${encodeURIComponent(state.userId)}`).catch(() => null)
       ]);
       const adherence = Array.isArray(rawAdherence) ? rawAdherence : (rawAdherence?.items || []);
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = todayIST();
       const todayLogs = adherence.filter((r) => String(r.date || '').startsWith(todayStr));
 
       // Calculate consumed
@@ -104,11 +121,13 @@ export function renderDashboard(root, onNavigate) {
         targets = fullNutrientData?.daily_targets;
       }
 
-      // Safe fallback targets if profile is still calculating
-      const tCal = Math.round(Number(targets?.calories || 2000));
-      const tProt = Math.round(Number(targets?.protein_g || 80));
-      const tCarb = Math.round(Number(targets?.carbs_g || 260));
-      const tFat = Math.round(Number(targets?.fat_g || 55));
+      if (!targets) {
+        throw new Error('Your targets could not be calculated just now.');
+      }
+      const tCal = Math.round(Number(targets.calories));
+      const tProt = Math.round(Number(targets.protein_g));
+      const tCarb = Math.round(Number(targets.carbs_g));
+      const tFat = Math.round(Number(targets.fat_g));
 
       const cCal = Math.round(consumed.calories);
       const cProt = Math.round(consumed.protein_g);
@@ -123,8 +142,8 @@ export function renderDashboard(root, onNavigate) {
       const calPct = Math.min(100, Math.round((cCal / (tCal || 1)) * 100));
 
       // BMI & Profile Info
-      const hcm = Number(state.healthProfile?.height_cm || 170);
-      const wkg = Number(state.healthProfile?.weight_kg || 70);
+      const hcm = Number(state.healthProfile.height_cm);
+      const wkg = Number(state.healthProfile.weight_kg);
       const bmi = wkg / ((hcm / 100) ** 2);
 
       let bmiCat = 'Healthy', bmiCls = 'badge-success';

@@ -225,6 +225,14 @@ export async function postJSON(endpoint, body, opts = {}) {
 }
 
 /** POST a file via multipart/form-data. Returns parsed JSON or null. */
+export async function putJSON(endpoint, body, opts = {}) {
+  return request(endpoint, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }, opts);
+}
+
 export async function postFile(endpoint, file, field = 'file', opts = {}) {
   const formData = new FormData();
   formData.append(field, file);

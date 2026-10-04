@@ -1,5 +1,5 @@
 // src/steps/step2-preferences.js
-import { escapeHtml } from '../api.js';
+import { escapeHtml, putJSON } from '../api.js';
 import { state } from '../state.js';
 import { busyButton } from '../ui.js';
 import { goToStep, renderWizardStepper } from '../main.js';
@@ -206,7 +206,7 @@ export function renderPreferences(root) {
   /* ── Navigation ──────────────────────────────────────────────────── */
   document.getElementById('backBtn').addEventListener('click', () => goToStep(1));
 
-  document.getElementById('savePrefsBtn').addEventListener('click', () => {
+  document.getElementById('savePrefsBtn').addEventListener('click', async () => {
     const regionalVal = regSelect.value;
     const regional_cuisine = regionalVal === 'Other'
       ? (document.getElementById('customCuisine').value.trim() || 'Other')
@@ -226,6 +226,14 @@ export function renderPreferences(root) {
     // Diet type changes iron/zinc bioavailability and B12 attainability, so a
     // previously computed nutrient panel is now stale.
     state.nutrientResponse = null;
+    if (state.healthProfile && state.healthProfile.weight_kg) {
+      const saved = await putJSON('/api/profile', {
+        health_profile: state.healthProfile,
+        preference_profile: state.preferenceProfile,
+      });
+      if (!saved) return;
+      state.nutrientResponse = saved.nutrients;
+    }
     goToStep(3);
   });
 

@@ -3,7 +3,7 @@
  * 4-Step Profile Setup & Onboarding Flow for new users.
  */
 
-import { postJSON, escapeHtml, toast } from '../api.js';
+import { postJSON, putJSON, escapeHtml, toast } from '../api.js';
 import { getCurrentUser, updateCurrentUser } from '../session.js';
 import { state } from '../state.js';
 
@@ -333,13 +333,13 @@ export function renderOnboarding(root, onComplete) {
           gender: formData.gender,
           height_cm: Number(formData.height_cm),
           weight_kg: Number(formData.weight_kg),
-          occupation: 'Desk job',
           activity_level: formData.activity_level,
           goal: formData.goal,
           diseases: formData.diseases,
           medications: formData.medications,
-          addictions: { smoking: 'never', alcohol: 'never', tobacco: 'never' },
-          bmr_equation: 'mifflin_st_jeor',
+          // ICMR-NIN 2020, the equation the profile page itself recommends
+          // for Indians. Onboarding used Mifflin-St Jeor.
+          bmr_equation: 'icmr_nin_who_fao_unu',
         };
 
         const preferencePayload = {
@@ -353,20 +353,14 @@ export function renderOnboarding(root, onComplete) {
           regional_cuisine: formData.regional_cuisine,
         };
 
-        // 1. Predict Nutrients
-        const nutrientResp = await postJSON('/predict-nutrients', {
+        // 1. Save the profile; the server computes the targets. This used to
+        //    be done by posting a fake chat message, which cost a model call
+        //    and left "Initialize my profile targets." in the conversation.
+        const saved = await putJSON('/api/profile', {
           health_profile: healthPayload,
           preference_profile: preferencePayload,
         }, { throwOnError: true });
-
-        // 2. Save profile and targets to storage
-        await postJSON('/chat', {
-          user_id: state.userId,
-          message: 'Initialize my profile targets.',
-          health_profile: healthPayload,
-          preference_profile: preferencePayload,
-          daily_targets: nutrientResp?.daily_targets || null,
-        }, { silent: true });
+        const nutrientResp = saved?.nutrients;
 
         // 3. Complete onboarding on user account
         await postJSON('/api/auth/complete-onboarding', {}, { silent: true });

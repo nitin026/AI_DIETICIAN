@@ -201,3 +201,22 @@ export function chartTheme() {
 }
 
 export const PLOTLY_CONFIG = { responsive: true, displayModeBar: false };
+
+
+/**
+ * Calendar dates in India Standard Time. `toISOString()` is UTC, so between
+ * midnight and 5:30 AM in India it returned yesterday: the date picker's max
+ * blocked the real date, today's meals were filed under yesterday, and
+ * streaks broke.
+ */
+const IST_DATE = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function isoDateIST(date = new Date()) {
+  return IST_DATE.format(date);
+}
+
+export function todayIST() {
+  return isoDateIST(new Date());
+}

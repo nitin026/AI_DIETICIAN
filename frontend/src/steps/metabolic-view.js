@@ -352,8 +352,11 @@ export function renderMetabolicLab(root) {
 
   async function loadRiskAssessment() {
     try {
-      const hcm = Number(state.healthProfile?.height_cm || 170);
-      const wkg = Number(state.healthProfile?.weight_kg || 70);
+      if (!state.healthProfile?.height_cm || !state.healthProfile?.weight_kg) {
+        throw new Error('Complete your profile (height and weight) to see your risk factors.');
+      }
+      const hcm = Number(state.healthProfile.height_cm);
+      const wkg = Number(state.healthProfile.weight_kg);
       const bmi = wkg / ((hcm / 100) ** 2);
 
       const resp = await postJSON('/api/metabolic/risk-assessment', {
