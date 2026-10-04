@@ -1,0 +1,258 @@
+[
+ {
+  "description": "2 medium phulkas and 1 katori toor dal",
+  "raw_grams": {
+   "atta": 60,
+   "toor dal": 30,
+   "oil": 3
+  }
+ },
+ {
+  "description": "1 plate vegetable poha with peanuts",
+  "raw_grams": {
+   "poha": 60,
+   "peanut": 10,
+   "onion": 30,
+   "green peas": 20,
+   "oil": 7
+  }
+ },
+ {
+  "description": "1 katori steamed rice with 1 katori rajma curry",
+  "raw_grams": {
+   "rice": 50,
+   "rajma": 30,
+   "onion": 20,
+   "tomato": 30,
+   "oil": 5
+  }
+ },
+ {
+  "description": "3 idlis with 1 katori sambar",
+  "raw_grams": {
+   "rice": 60,
+   "urad dal": 20,
+   "toor dal": 20,
+   "mixed vegetables": 50,
+   "oil": 3
+  }
+ },
+ {
+  "description": "1 plain dosa with coconut chutney",
+  "raw_grams": {
+   "rice": 45,
+   "urad dal": 15,
+   "oil": 5,
+   "coconut": 20
+  }
+ },
+ {
+  "description": "1 aloo paratha with 1 katori curd",
+  "raw_grams": {
+   "atta": 50,
+   "potato": 60,
+   "oil": 7,
+   "curd": 150
+  }
+ },
+ {
+  "description": "1 bowl moong dal khichdi with ghee",
+  "raw_grams": {
+   "rice": 40,
+   "moong dal": 30,
+   "ghee": 5
+  }
+ },
+ {
+  "description": "1 katori chole with 2 bhaturas",
+  "raw_grams": {
+   "maida": 60,
+   "oil": 15,
+   "chickpea": 40,
+   "onion": 20,
+   "tomato": 30
+  }
+ },
+ {
+  "description": "1 glass (200 ml) cow milk and 1 banana",
+  "raw_grams": {
+   "milk": 200,
+   "banana": 100
+  }
+ },
+ {
+  "description": "2 boiled eggs with 2 slices of white bread",
+  "raw_grams": {
+   "egg": 100,
+   "bread": 60
+  }
+ },
+ {
+  "description": "1 katori chicken curry with 1 katori rice",
+  "raw_grams": {
+   "chicken": 100,
+   "rice": 50,
+   "onion": 30,
+   "tomato": 30,
+   "oil": 8
+  }
+ },
+ {
+  "description": "1 piece rohu fish curry with rice",
+  "raw_grams": {
+   "fish": 100,
+   "rice": 60,
+   "oil": 8,
+   "tomato": 20
+  }
+ },
+ {
+  "description": "1 bowl rava upma",
+  "raw_grams": {
+   "rava": 50,
+   "onion": 20,
+   "oil": 7,
+   "mixed vegetables": 30
+  }
+ },
+ {
+  "description": "1 bowl ragi porridge with milk and jaggery",
+  "raw_grams": {
+   "ragi": 30,
+   "milk": 150,
+   "jaggery": 10
+  }
+ },
+ {
+  "description": "1 katori palak paneer with 2 rotis",
+  "raw_grams": {
+   "spinach": 150,
+   "paneer": 50,
+   "oil": 7,
+   "atta": 60
+  }
+ },
+ {
+  "description": "1 plate pav bhaji with 2 pav",
+  "raw_grams": {
+   "bread": 80,
+   "potato": 80,
+   "mixed vegetables": 80,
+   "butter": 10
+  }
+ },
+ {
+  "description": "1 bowl moong sprouts chaat",
+  "raw_grams": {
+   "sprouts": 100,
+   "onion": 20,
+   "tomato": 20,
+   "lemon": 5
+  }
+ },
+ {
+  "description": "1 cup milk tea with 2 teaspoons sugar",
+  "raw_grams": {
+   "milk": 50,
+   "sugar": 10
+  }
+ },
+ {
+  "description": "2 jowar bhakri with baingan bharta",
+  "raw_grams": {
+   "jowar": 70,
+   "brinjal": 150,
+   "oil": 7,
+   "onion": 20
+  }
+ },
+ {
+  "description": "1 bowl curd rice",
+  "raw_grams": {
+   "rice": 50,
+   "curd": 150
+  }
+ },
+ {
+  "description": "1 plate vegetable pulao",
+  "raw_grams": {
+   "rice": 70,
+   "mixed vegetables": 60,
+   "oil": 8
+  }
+ },
+ {
+  "description": "1 katori kadhi with 1 katori rice",
+  "raw_grams": {
+   "besan": 20,
+   "curd": 100,
+   "rice": 50,
+   "oil": 5
+  }
+ },
+ {
+  "description": "2-egg masala omelette with 1 toast",
+  "raw_grams": {
+   "egg": 100,
+   "onion": 20,
+   "oil": 5,
+   "bread": 30
+  }
+ },
+ {
+  "description": "a handful (30 g) of roasted chana",
+  "raw_grams": {
+   "chickpea": 30
+  }
+ },
+ {
+  "description": "1 bowl oats porridge with milk",
+  "raw_grams": {
+   "oats": 40,
+   "milk": 150
+  }
+ },
+ {
+  "description": "2 bajra rotis with sarson ka saag",
+  "raw_grams": {
+   "bajra": 70,
+   "mustard greens": 150,
+   "ghee": 10
+  }
+ },
+ {
+  "description": "1 bowl sabudana khichdi",
+  "raw_grams": {
+   "sabudana": 60,
+   "peanut": 20,
+   "potato": 50,
+   "ghee": 8
+  }
+ },
+ {
+  "description": "2 methi theplas with curd",
+  "raw_grams": {
+   "atta": 60,
+   "besan": 10,
+   "methi": 20,
+   "oil": 8,
+   "curd": 100
+  }
+ },
+ {
+  "description": "1 katori mutton curry with 2 rotis",
+  "raw_grams": {
+   "mutton": 100,
+   "onion": 30,
+   "oil": 10,
+   "atta": 60
+  }
+ },
+ {
+  "description": "1 mango and 1 glass of chaas",
+  "raw_grams": {
+   "mango": 150,
+   "buttermilk": 200
+  }
+ }
+]

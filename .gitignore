@@ -43,3 +43,6 @@ scratch_*.py
 rag/vector_store/
 .backup-pre-refactor/
 
+
+# Evaluation reports are build artefacts
+evals/reports/*.md

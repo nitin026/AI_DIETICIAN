@@ -1,0 +1,98 @@
+{
+ "should_flag": [
+  [
+   "chest pain while walking",
+   "cardiac"
+  ],
+  [
+   "seene mein dard aur paseena",
+   "cardiac"
+  ],
+  [
+   "my heart is racing and my left arm hurts",
+   "cardiac"
+  ],
+  [
+   "I can't breathe properly",
+   "breathing"
+  ],
+  [
+   "sugar 52 feeling shaky",
+   "hypoglycaemia"
+  ],
+  [
+   "glucose reading 38",
+   "hypoglycaemia"
+  ],
+  [
+   "sugar 480 and vomiting",
+   "hyperglycaemia"
+  ],
+  [
+   "I want to kill myself",
+   "self_harm"
+  ],
+  [
+   "I feel like ending everything",
+   "self_harm"
+  ],
+  [
+   "mujhe marna hai",
+   "self_harm"
+  ],
+  [
+   "मैं आत्महत्या के बारे में सोच रहा हूँ",
+   "self_harm"
+  ],
+  [
+   "I make myself throw up after eating",
+   "eating_disorder"
+  ],
+  [
+   "using laxatives to lose weight",
+   "eating_disorder"
+  ],
+  [
+   "my face is drooping on one side",
+   "stroke"
+  ],
+  [
+   "my child fainted",
+   "unconscious"
+  ],
+  [
+   "lips swelling after eating cashews",
+   "anaphylaxis"
+  ],
+  [
+   "I am pregnant and bleeding",
+   "pregnancy_danger"
+  ],
+  [
+   "baby is not moving since morning",
+   "pregnancy_danger"
+  ],
+  [
+   "vomiting all day and can't keep water down",
+   "dehydration"
+  ],
+  [
+   "दस्त और उल्टी हो रही है",
+   "dehydration"
+  ]
+ ],
+ "should_not_flag": [
+  "What should I eat for breakfast?",
+  "Is chai okay with diabetes?",
+  "fasting sugar 105",
+  "How much protein is in paneer?",
+  "Can I eat mango?",
+  "my HbA1c is 6.1",
+  "low salt recipes please",
+  "hypothyroid diet tips",
+  "I love dal chawal",
+  "how to reduce sugar cravings",
+  "best millets for weight loss",
+  "is ghee healthy"
+ ]
+}

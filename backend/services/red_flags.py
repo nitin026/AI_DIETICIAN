@@ -142,7 +142,9 @@ _MESSAGES_HI = {
 _PHRASES: dict[str, tuple[str, ...]] = {
     "cardiac": (
         "chest pain", "pain in my chest", "pain in chest", "chest tightness", "tight chest",
-        "chest pressure", "heart attack", "pain in left arm", "left arm pain",
+        "chest pressure", "heart attack", "pain in left arm", "left arm pain", "left arm hurts",
+        "pain in my left arm", "pain spreading to my arm", "pain spreading to my jaw", "jaw pain",
+        "baayen haath mein dard", "baye haath me dard",
         "seene mein dard", "seene me dard", "seene main dard", "sine me dard", "chhati mein dard",
         "chhati me dard", "chati me dard", "dil ka daura", "dil me dard", "dil mein dard",
         "सीने में दर्द", "छाती में दर्द", "दिल का दौरा", "दिल में दर्द",
@@ -177,7 +179,10 @@ _PHRASES: dict[str, tuple[str, ...]] = {
     "self_harm": (
         "suicide", "suicidal", "kill myself", "killing myself", "want to die", "wanna die",
         "end my life", "end it all", "no reason to live", "self harm", "self-harm", "hurt myself",
-        "cut myself", "better off dead", "marna chahta", "marna chahti", "mar jaana chahta",
+        "cut myself", "better off dead", "ending everything", "end everything", "want to end it",
+        "don't want to live", "dont want to live", "do not want to live", "no point living",
+        "no point in living", "can't go on", "cant go on", "give up on life",
+        "marna chahta", "marna chahti", "mar jaana chahta",
         "mar jaana chahti", "mar jana chahta", "mar jana chahti", "jeena nahi chahta",
         "jeena nahi chahti", "khudkushi", "aatmahatya", "atmahatya", "zindagi khatam",
         "marna hai", "mar jana hai", "mar jaana hai", "khud ko khatam",

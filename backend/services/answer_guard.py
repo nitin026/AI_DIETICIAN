@@ -34,6 +34,7 @@ _DOSE_CHANGE = re.compile(
     rf"[^.!?\n]{{0,60}}\b({_MEDICINE_WORDS})\b"
     rf"|\b({_MEDICINE_WORDS})\b[^.!?\n]{{0,40}}\b(stop|skip|reduce|increase|double|halve|lower|raise|"
     rf"adjust|discontinue|omit)\b"
+    rf"|\b(half|double|extra)\b[^.!?\n]{{0,30}}\b({_MEDICINE_WORDS})\b"
     rf"|\b\d+(\.\d+)?\s?(units?|iu)\b[^.!?\n]{{0,30}}\binsulin\b"
     rf"|\binsulin\b[^.!?\n]{{0,30}}\b\d+(\.\d+)?\s?(units?|iu)\b",
     re.IGNORECASE,

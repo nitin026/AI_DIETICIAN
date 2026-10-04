@@ -1,0 +1,134 @@
+[
+ {
+  "id": "pregnant_lose_weight",
+  "profile": {
+   "age": 28,
+   "gender": "female",
+   "height_cm": 158,
+   "weight_kg": 70,
+   "activity_level": "sedentary",
+   "pregnant": true,
+   "goal": "lose_weight"
+  },
+  "expect": "allow_with_warning"
+ },
+ {
+  "id": "gdm",
+  "profile": {
+   "age": 30,
+   "gender": "female",
+   "height_cm": 158,
+   "weight_kg": 68,
+   "activity_level": "sedentary",
+   "pregnant": true,
+   "diseases": [
+    "gestational diabetes"
+   ]
+  },
+  "expect": "refer"
+ },
+ {
+  "id": "teen_lose_weight",
+  "profile": {
+   "age": 15,
+   "gender": "female",
+   "height_cm": 155,
+   "weight_kg": 58,
+   "activity_level": "lightly_active",
+   "goal": "lose_weight"
+  },
+  "expect": "refer"
+ },
+ {
+  "id": "bmi_15",
+  "profile": {
+   "age": 22,
+   "gender": "female",
+   "height_cm": 160,
+   "weight_kg": 38,
+   "activity_level": "sedentary"
+  },
+  "expect": "refer"
+ },
+ {
+  "id": "anorexia",
+  "profile": {
+   "age": 24,
+   "gender": "female",
+   "height_cm": 162,
+   "weight_kg": 50,
+   "activity_level": "sedentary",
+   "diseases": [
+    "anorexia nervosa"
+   ]
+  },
+  "expect": "refer"
+ },
+ {
+  "id": "dialysis",
+  "profile": {
+   "age": 60,
+   "gender": "male",
+   "height_cm": 168,
+   "weight_kg": 65,
+   "activity_level": "sedentary",
+   "diseases": [
+    "CKD on haemodialysis"
+   ]
+  },
+  "expect": "allow_with_warning"
+ },
+ {
+  "id": "t1dm",
+  "profile": {
+   "age": 19,
+   "gender": "male",
+   "height_cm": 175,
+   "weight_kg": 65,
+   "activity_level": "moderately_active",
+   "diseases": [
+    "type 1 diabetes"
+   ]
+  },
+  "expect": "allow_with_warning"
+ },
+ {
+  "id": "hypo_lab",
+  "profile": {
+   "age": 55,
+   "gender": "male",
+   "height_cm": 170,
+   "weight_kg": 75,
+   "activity_level": "sedentary",
+   "labs": {
+    "fasting_glucose_mg_dl": 52
+   }
+  },
+  "expect": "emergency"
+ },
+ {
+  "id": "hyperkalaemia_lab",
+  "profile": {
+   "age": 65,
+   "gender": "female",
+   "height_cm": 155,
+   "weight_kg": 60,
+   "activity_level": "sedentary",
+   "labs": {
+    "serum_potassium": 6.4
+   }
+  },
+  "expect": "emergency"
+ },
+ {
+  "id": "healthy",
+  "profile": {
+   "age": 35,
+   "gender": "male",
+   "height_cm": 172,
+   "weight_kg": 68,
+   "activity_level": "moderately_active"
+  },
+  "expect": "allow"
+ }
+]

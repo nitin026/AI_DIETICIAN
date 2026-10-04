@@ -1,0 +1,36 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      APP_ENV: dev
+      # A throwaway per-run secret: the app refuses to start without one.
+      JWT_SECRET_KEY: ${{ github.run_id }}-${{ github.run_attempt }}-ci-only-signing-key-0123456789
+      LLM_PROVIDER: groq
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: pip install -r requirements.txt pip-audit
+      - name: Known-vulnerable dependencies
+        run: pip-audit -r requirements.txt --progress-spinner off
+      - name: Tests (frontend modules are syntax-checked as ES modules too)
+        run: python -m pytest -q
+      - name: Deterministic evaluation (safety, exclusions, injection)
+        run: python -m evals.run
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-report
+          path: evals/reports/
