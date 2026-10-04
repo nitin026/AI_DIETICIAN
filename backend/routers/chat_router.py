@@ -18,6 +18,8 @@ from backend.rag.retriever import retrieve
 from backend.services import llm_service
 from backend.services.nutrition_service import targets_for_saved_profile
 from backend.services import red_flags
+from backend.services.answer_guard import guard_answer
+from backend.services.user_exclusions import exclusions_for_user
 from backend.services.health_warning_service import (
     build_safety_prefix,
     medication_warnings,
@@ -322,6 +324,8 @@ class _ChatTurn:
     prompt: str
     task: str
     warnings: list[str]
+    exclusions: object = None
+    sources: list = None
 
     def warning_prefix(self) -> str:
         if not self.warnings:
@@ -333,23 +337,33 @@ async def _prepare_turn(request: ChatRequest, user_id: str) -> _ChatTurn:
     """Everything up to the model call: language, history, retrieval, prompt."""
     user_context = _context_from_request(request, user_id)
     detected_language = normalize_language_code(request.preferred_language) or detect_language(request.message)
+    # The message is translated to English only for retrieval and routing:
+    # the guideline index is English. The model replies in the user's own
+    # language directly, so the answer is no longer translated afterwards
+    # (one fewer model call, and non-English replies can stream).
     english_message = (
         await translate_text(request.message, "en", detected_language)
-        if detected_language != "en"
+        if detected_language not in ("en", "hinglish")
         else request.message
     )
-    rag_message = normalize_hinglish_to_english(english_message if detected_language != "hinglish" else request.message)
+    rag_message = normalize_hinglish_to_english(english_message)
 
+    # What this user must never be offered, and the clinical rules' findings,
+    # so the coach respects the same limits as the meal planner.
+    exclusions = exclusions_for_user(user_id)
+    user_context["never_serve"] = sorted({rule[2] for rule in exclusions.rules})
+    user_context["safety_findings"] = _safety_findings(user_context.get("health_profile"))
+
+    # History is read BEFORE the new message is stored. It used to be read
+    # after, so the current message appeared twice in the prompt.
+    history = storage.list_records(
+        "chat_messages", user_id, limit=get_settings().max_chat_history_messages
+    )[-6:]
     storage.append(
         "chat_messages",
         {"user_id": user_id, "role": "user", "content": request.message},
     )
-
-    history = storage.list_records(
-        "chat_messages", user_id, limit=get_settings().max_chat_history_messages
-    )[-6:]
     compact_history = _compact_chat_history(history)
-    ehr_context = _build_patient_ehr_context(user_id, user_context, history)
 
     health_profile = user_context.get("health_profile") or {}
     medications = health_profile.get("medications", []) if isinstance(health_profile, dict) else []
@@ -360,23 +374,19 @@ async def _prepare_turn(request: ChatRequest, user_id: str) -> _ChatTurn:
             "Please involve your clinician before changing medicines, fasting, or using extreme diets."
         )
 
-    query = f"{rag_message} Indian nutrition ICMR-NIN diet disease meal planning biomarkers medicines"
-    icmr_context = retrieve(query, k=4)
+    # The question alone. A fixed tail ("Indian nutrition ICMR-NIN diet
+    # disease meal planning biomarkers medicines") was appended to every query
+    # and pulled every search towards the same generic passages.
+    icmr_context = retrieve(rag_message, k=4)
 
     prompt = build_chat_prompt(
-        message=english_message,
+        message=request.message,
         user_context=user_context,
         chat_history=compact_history,
         icmr_context=icmr_context,
         safety_prefix=build_safety_prefix(medications),
+        reply_language=detected_language,
     )
-    if detected_language != "en":
-        prompt += (
-            f"\n\nThe user asked in {language_name(detected_language)}. Keep the advice culturally "
-            "appropriate for India. The final answer will be translated back to the user's language."
-        )
-    else:
-        prompt += "\n\nThe user asked in English. Please reply in English."
 
     task = "clinical" if _is_clinical_query(rag_message, user_context) else "chat"
 
@@ -388,7 +398,34 @@ async def _prepare_turn(request: ChatRequest, user_id: str) -> _ChatTurn:
         prompt=prompt,
         task=task,
         warnings=warnings,
+        exclusions=exclusions,
+        sources=_sources(icmr_context),
     )
+
+
+def _sources(passages: list[dict]) -> list[dict]:
+    """The passages given to the model, numbered as the prompt numbers them."""
+    return [
+        {
+            "ref": number,
+            "doc": item.get("source_title") or "ICMR-NIN Dietary Guidelines for Indians 2024",
+            "page": item.get("page"),
+            "snippet": (item.get("text") or "")[:240],
+        }
+        for number, item in enumerate(passages, start=1)
+    ]
+
+
+def _safety_findings(health: dict | None) -> list[str]:
+    if not isinstance(health, dict):
+        return []
+    try:
+        from backend.models.request_models import HealthProfile
+        from backend.services.safety_gate import assess_profile
+
+        return [finding.message for finding in assess_profile(HealthProfile(**health)).findings]
+    except Exception:  # noqa: BLE001 - a partial profile has no findings to add
+        return []
 
 
 async def _generate_answer(turn: _ChatTurn) -> str:
@@ -411,9 +448,13 @@ async def _finish_turn(turn: _ChatTurn, body: str) -> ChatResponse:
     if not body or not body.strip():
         body = "AI Coach is temporarily unavailable. Please try again in a moment."
 
-    answer = turn.warning_prefix() + body
-    if turn.detected_language != "en":
-        answer = await translate_text(answer, turn.detected_language, "en")
+    guarded = guard_answer(body, turn.exclusions)
+    if guarded.changed:
+        logger.warning(
+            "Answer guard edited a reply for {}: {} medicine instruction(s), foods {}",
+            turn.user_id, guarded.removed_medicine, guarded.removed_foods,
+        )
+    answer = turn.warning_prefix() + guarded.text
 
     saved = storage.append(
         "chat_messages",
@@ -436,6 +477,7 @@ async def _finish_turn(turn: _ChatTurn, body: str) -> ChatResponse:
         english_message=(
             turn.english_message if turn.detected_language != "en" else None
         ),
+        sources=turn.sources or [],
     )
 
 
@@ -556,9 +598,9 @@ async def chat_stream(
             yield sse("error", {"message": "Unable to start this reply. Please try again."})
             return
 
-        can_stream = turn.detected_language == "en" and llm_service.supports_streaming(
-            task=turn.task
-        )
+        # The model now replies in the user's language, so nothing needs
+        # translating afterwards and every language can stream.
+        can_stream = llm_service.supports_streaming(task=turn.task)
         yield sse("meta", {
             "streamed": can_stream,
             "detected_language": turn.detected_language,
@@ -595,6 +637,10 @@ async def chat_stream(
                 yield sse("delta", {"text": body})
 
             response = await _finish_turn(turn, body)
+            # Streamed text cannot be un-sent. If the guard edited the answer,
+            # the client is told to replace what it showed with the stored text.
+            if response.answer != turn.warning_prefix() + body:
+                yield sse("replace", {"text": response.answer})
         else:
             # The reply needs translating, or the provider has no incremental
             # API. Either way it exists only once it is complete, so it is
@@ -602,7 +648,8 @@ async def chat_stream(
             response = await _finish_turn(turn, await _generate_answer(turn))
             yield sse("delta", {"text": response.answer})
 
-        yield sse("done", {"message_id": response.message_id, "complete": True})
+        yield sse("done", {"message_id": response.message_id, "complete": True,
+                           "sources": response.sources})
 
     return StreamingResponse(
         event_stream(),

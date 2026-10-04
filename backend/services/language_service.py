@@ -18,11 +18,44 @@ LANGUAGE_NAMES = {
     "en": "English",
     "hi": "Hindi",
     "hinglish": "Hinglish",
+    "mr": "Marathi",
+    "bn": "Bengali",
+    "ta": "Tamil",
+    "te": "Telugu",
+    "gu": "Gujarati",
+    "kn": "Kannada",
+    "ml": "Malayalam",
+    "pa": "Punjabi",
+    "or": "Odia",
+    "ur": "Urdu",
 }
 
 SUPPORTED_LANGUAGE_CODES = set(LANGUAGE_NAMES)
 
-SCRIPT_RANGES = (("hi", r"[\u0900-\u097F]"),)
+#: Unicode blocks of the scheduled Indian scripts, as code points. Tamil,
+#: Telugu, Bengali and the rest used to be detected as "en", left
+#: untranslated, and answered with "The user asked in English".
+_SCRIPT_BLOCKS = (
+    ("hi", 0x0900, 0x097F),   # Devanagari (Hindi or Marathi; see detect_language)
+    ("bn", 0x0980, 0x09FF),   # Bengali-Assamese
+    ("pa", 0x0A00, 0x0A7F),   # Gurmukhi
+    ("gu", 0x0A80, 0x0AFF),   # Gujarati
+    ("or", 0x0B00, 0x0B7F),   # Odia
+    ("ta", 0x0B80, 0x0BFF),   # Tamil
+    ("te", 0x0C00, 0x0C7F),   # Telugu
+    ("kn", 0x0C80, 0x0CFF),   # Kannada
+    ("ml", 0x0D00, 0x0D7F),   # Malayalam
+    ("ur", 0x0600, 0x06FF),   # Perso-Arabic (Urdu)
+)
+SCRIPT_RANGES = tuple((code, f"[{chr(lo)}-{chr(hi)}]") for code, lo, hi in _SCRIPT_BLOCKS)
+_DEVANAGARI_WORD = re.compile(f"[{chr(0x0900)}-{chr(0x097F)}]+")
+
+#: Words that mark Devanagari text as Marathi rather than Hindi. Marathi was
+#: treated as Hindi and answered in Hindi.
+MARATHI_MARKERS = {"आहे", "आहेत", "नाही", "आणि", "मला", "तुम्ही", "काय", "होते", "करा", "माझे",
+                   "माझा", "माझी", "मी", "आम्ही", "कसे", "किती", "पाहिजे", "खूप"}
+HINDI_MARKERS = {"है", "हैं", "नहीं", "और", "मुझे", "क्या", "मेरा", "मेरी", "आप", "कैसे",
+                 "कितना", "चाहिए", "बहुत", "मैं", "हम"}
 
 HINGLISH_MEDICAL_TERMS = {
     "aata": "wheat flour",
@@ -56,11 +89,19 @@ HINGLISH_MEDICAL_TERMS = {
     "wajan": "weight",
 }
 
+#: Hindi grammar words in Roman script. Food words ("dal", "roti", "khana")
+#: are deliberately absent: English speakers in India use them all the time,
+#: and "Is dal good for diabetes?" was being rewritten into Hinglish. Words
+#: that are also English ("me", "to", "hi", "ho") are absent too.
 HINGLISH_HINTS = {
-    "mujhe", "mera", "meri", "mere", "kya", "kaise", "kitna", "nahi", "haan",
-    "karu", "karna", "khana", "dawai", "dawa", "roti", "chawal", "dal", "subah",
-    "raat", "bimari", "paani", "nashta", "shaam", "chini", "namak", "wajan",
+    "mujhe", "mujhko", "mera", "meri", "mere", "kya", "kaise", "kitna", "kitni", "kitne",
+    "nahi", "nahin", "haan", "hai", "hain", "karu", "karun", "karna", "karein", "karo",
+    "chahiye", "aur", "mein", "ko", "bhi", "kyun", "kyon", "kab", "accha", "acha", "theek",
+    "thik", "raha", "rahi", "rahe", "wala", "wali", "sakta", "sakti", "sakte", "apna", "apni",
+    "aap", "tum", "hum", "kuch", "bahut", "zyada", "kam", "lekin", "agar", "jab", "tab",
 }
+#: Distinct grammar words needed before a Roman-script message counts as Hinglish.
+HINGLISH_MIN_HITS = 2
 
 
 def detect_language(text: str) -> str:
@@ -68,9 +109,13 @@ def detect_language(text: str) -> str:
         return "en"
     for code, pattern in SCRIPT_RANGES:
         if re.search(pattern, text):
+            if code == "hi":
+                tokens = set(_DEVANAGARI_WORD.findall(text))
+                if len(tokens & MARATHI_MARKERS) > len(tokens & HINDI_MARKERS):
+                    return "mr"
             return code
     words = set(re.findall(r"[a-zA-Z]+", text.lower()))
-    if words & HINGLISH_HINTS:
+    if len(words & HINGLISH_HINTS) >= HINGLISH_MIN_HITS:
         return "hinglish"
     return "en"
 
