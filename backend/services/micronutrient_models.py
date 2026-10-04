@@ -125,6 +125,13 @@ from dataclasses import dataclass, field, replace
 from enum import Enum
 from typing import Any, Callable, Optional
 
+from backend.services.conditions import (
+    ANAEMIA, CELIAC, CIRRHOSIS, CKD, GLYCAEMIC, HAEMOCHROMATOSIS, HEART_FAILURE,
+    HYPERTENSION, HYPERTHYROID, HYPOTHYROID, IBD, KIDNEY_STONES, MALABSORPTION,
+    NAFLD, OSTEOPOROSIS, THAL_MAJOR, THAL_TRAIT, THAL_UNSPECIFIED,
+    VITAMIN_D_DEFICIENCY, ConditionProfile, parse_conditions,
+)
+
 
 # =============================================================================
 # Reference individuals -- ICMR-NIN 2020, Tables 1b / 2a / 3 / 4
@@ -141,6 +148,9 @@ REFERENCE_ENERGY_KCAL: dict[str, float] = {"male": 2710.0, "female": 2130.0}
 
 #: BMI above which per-kg scaling switches from measured to adjusted weight.
 OBESITY_BMI_THRESHOLD = 30.0
+#: Obesity in Asian Indians (Misra et al., JAPI 2009;57:163; reaffirmed in the
+#: 2025 revision). Used where the question is adiposity, not dosing weight.
+ASIAN_INDIAN_OBESITY_BMI = 25.0
 #: Reference BMI for ideal body weight -- the midpoint of the healthy range.
 IDEAL_BMI = 22.5
 #: Share of excess weight treated as metabolically active tissue. The standard
@@ -233,6 +243,14 @@ class PersonSpec:
     alcohol: str = "never"
     pregnant: bool = False
     lactating: bool = False
+    #: Measured eGFR (mL/min/1.73m2), when known. Stages kidney disease.
+    egfr: Optional[float] = None
+    #: Serum potassium (mmol/L), when known. Drives potassium restriction.
+    serum_potassium: Optional[float] = None
+    #: Parsed from `diseases` in __post_init__ when not supplied. Free-text
+    #: substring checks are what let "low bp" restrict salt; every rule now
+    #: tests these canonical codes instead.
+    conditions: Optional[ConditionProfile] = None
 
     # ---- derived helpers -------------------------------------------------
 
@@ -316,9 +334,13 @@ class PersonSpec:
             and not self.pregnant
         )
 
-    def has_disease(self, *needles: str) -> bool:
-        blob = " ".join(self.diseases).lower()
-        return any(n in blob for n in needles)
+    def __post_init__(self) -> None:
+        if self.conditions is None:
+            self.conditions = parse_conditions(self.diseases, egfr=self.egfr)
+
+    def has_condition(self, *codes: str) -> bool:
+        """Test canonical condition codes (see services/conditions.py)."""
+        return self.conditions.has(*codes)
 
     def on_medication(self, *needles: str) -> bool:
         blob = " ".join(self.medications).lower()
@@ -497,14 +519,16 @@ WATER_ML_PER_KG = 33.0
 #: Fluid ceilings where restriction is standard of care, most specific first.
 #: These are conventional starting allowances, not prescriptions: the real
 #: number comes from residual urine output, dry weight and serum sodium.
-FLUID_RESTRICTIONS: tuple[tuple[tuple[str, ...], float, str], ...] = (
-    (("dialysis", "haemodialysis", "hemodialysis"), 1000.0,
+#: Early CKD is not fluid-restricted (it was: any mention of "renal" got 1.5 L),
+#: so the kidney rule requires stage 4-5.
+FLUID_RESTRICTIONS: tuple[tuple[Any, float, str], ...] = (
+    (lambda spec: spec.conditions.on_dialysis, 1000.0,
      "dialysis, where fluid between sessions accumulates"),
-    (("cirrhosis", "ascites"), 1500.0,
+    (lambda spec: spec.has_condition(CIRRHOSIS), 1500.0,
      "cirrhosis with fluid retention"),
-    (("chronic kidney", "ckd", "renal failure"), 1500.0,
-     "advanced chronic kidney disease"),
-    (("heart failure", "cardiac failure", "chf"), 2000.0,
+    (lambda spec: spec.conditions.advanced_ckd, 1500.0,
+     "advanced chronic kidney disease (stage 4-5)"),
+    (lambda spec: spec.has_condition(HEART_FAILURE), 2000.0,
      "heart failure"),
 )
 
@@ -647,12 +671,12 @@ def derive_niacin(spec: PersonSpec) -> Derivation:
 def derive_fiber(spec: PersonSpec) -> Derivation:
     value = FIBER_G_PER_1000KCAL * spec.energy_kcal / 1000.0
     modifiers: list[str] = []
-    if spec.has_disease("diabetes", "pcos", "pcod", "prediabetes"):
+    if spec.conditions.has_any(GLYCAEMIC):
         value = max(value, 30.0)
         modifiers.append(
             "raised to at least 30 g/d for glycaemic control in diabetes/PCOS"
         )
-    if spec.has_disease("chronic kidney", "ckd"):
+    if spec.has_condition(CKD):
         modifiers.append(
             "high-fibre foods in CKD are often also high in potassium and "
             "phosphorus -- coordinate with the renal team"
@@ -691,7 +715,7 @@ def derive_vitamin_c(spec: PersonSpec) -> Derivation:
             f"+{VITAMIN_C_SMOKER_ADDITION_MG:.0f} mg for smoking "
             f"({spec.smoking}) -- IOM 2000 additional requirement"
         )
-    if spec.has_disease("anaemia", "anemia"):
+    if spec.has_condition(ANAEMIA):
         value = max(value, 100.0)
         modifiers.append("raised to >=100 mg to maximise non-haem iron "
                          "absorption in anaemia")
@@ -737,7 +761,7 @@ def derive_magnesium(spec: PersonSpec) -> Derivation:
     )
     modifiers = list(d.modifiers)
     value = d.value
-    if spec.has_disease("chronic kidney", "ckd"):
+    if spec.has_condition(CKD):
         modifiers.append("magnesium clearance falls in CKD -- do not "
                          "supplement without a serum magnesium check")
     return Derivation(d.key, d.label, value, d.unit, d.method, d.formula,
@@ -761,7 +785,7 @@ def derive_choline(spec: PersonSpec) -> Derivation:
     if spec.lactating:
         value += 125.0
         modifiers.append("+125 mg for lactation (IOM AI 550 mg)")
-    if spec.has_disease("fatty liver", "nafld", "hepatic steatosis"):
+    if spec.has_condition(NAFLD):
         modifiers.append("choline adequacy is particularly relevant in fatty "
                          "liver disease")
     return Derivation(d.key, d.label, value, d.unit, d.method, d.formula,
@@ -804,7 +828,7 @@ def derive_selenium(spec: PersonSpec) -> Derivation:
         floor=30.0,
     )
     modifiers = list(d.modifiers)
-    if spec.has_disease("hypothyroid", "hashimoto", "thyroid"):
+    if spec.has_condition(HYPOTHYROID):
         modifiers.append("selenium supports deiodinase activity in thyroid "
                          "hormone conversion -- keep intake adequate, but do "
                          "not exceed the 400 mcg/d upper limit")
@@ -904,12 +928,22 @@ def derive_chloride(spec: PersonSpec, sodium_mg: float) -> Derivation:
 def derive_phosphorus(spec: PersonSpec, calcium_mg: float) -> Derivation:
     value = calcium_mg * PHOSPHORUS_PER_CALCIUM_RATIO
     modifiers: list[str] = []
-    if spec.has_disease("chronic kidney", "ckd", "renal"):
+    # KDOQI 2020 (Ikizler et al., AJKD 76:S1) ties phosphate limits to serum
+    # phosphate, not to a diagnosis. Phosphate retention becomes routine at
+    # stage 4-5 and on dialysis, so the cap applies there; earlier stages get
+    # the reason to check, not a restriction they may not need.
+    if spec.conditions.advanced_ckd:
         value = min(value, 800.0)
         modifiers.append(
-            "capped at 800 mg for chronic kidney disease -- phosphate "
-            "retention drives renal bone disease. Follow your nephrologist's "
-            "individual limit."
+            "capped at 800 mg for advanced chronic kidney disease (stage 4-5 "
+            "or dialysis) -- phosphate retention drives renal bone disease. "
+            "Follow your nephrologist's individual limit."
+        )
+    elif spec.has_condition(CKD):
+        modifiers.append(
+            "not restricted: in earlier-stage kidney disease phosphate is "
+            "limited only if serum phosphate is high (KDOQI 2020). Ask for it "
+            "to be checked."
         )
     return Derivation(
         key="phosphorus_mg", label="Phosphorus", value=value, unit="mg",
@@ -977,7 +1011,7 @@ def derive_iron(spec: PersonSpec) -> Derivation:
             "non-vegetarian diet: absorption modelled at 10% because haem "
             "iron is absorbed several-fold better than non-haem iron"
         )
-    if spec.has_disease("anaemia", "anemia"):
+    if spec.has_condition(ANAEMIA):
         value = max(value, 27.0)
         modifiers.append(
             "raised to >=27 mg for diagnosed anaemia -- but treatment of "
@@ -987,12 +1021,23 @@ def derive_iron(spec: PersonSpec) -> Derivation:
     if spec.pregnant:
         value = max(value, 27.0)
         modifiers.append("pregnancy: ICMR recommends 27 mg/d")
-    if spec.has_disease("haemochromatosis", "hemochromatosis", "thalassaemia",
-                        "thalassemia"):
+    if spec.has_condition(HAEMOCHROMATOSIS, THAL_MAJOR):
         modifiers.append(
             "IRON OVERLOAD RISK: in haemochromatosis or transfusion-dependent "
-            "thalassaemia, iron must be RESTRICTED, not met. This target does "
-            "not apply -- follow your haematologist."
+            "thalassaemia, iron must be RESTRICTED, not met. No iron target is "
+            "given -- follow your haematologist."
+        )
+    elif spec.has_condition(THAL_TRAIT):
+        modifiers.append(
+            "thalassaemia trait does not cause iron overload, so iron is not "
+            "restricted. The trait can look like iron deficiency on a blood "
+            "count -- confirm with ferritin before taking iron tablets."
+        )
+    elif spec.has_condition(THAL_UNSPECIFIED):
+        modifiers.append(
+            "thalassaemia type not stated: if it is thalassaemia major or "
+            "needs transfusions, iron must be restricted and this target does "
+            "not apply. Trait (minor) needs no restriction."
         )
 
     return Derivation(
@@ -1047,8 +1092,7 @@ def derive_zinc(spec: PersonSpec) -> Derivation:
             "non-vegetarian diet: -15% because animal protein improves zinc "
             "absorption"
         )
-    if spec.has_disease("diarrhoea", "diarrhea", "malabsorption", "crohn",
-                        "coeliac", "celiac"):
+    if spec.has_condition(MALABSORPTION, IBD, CELIAC):
         modifiers.append("intestinal losses raise zinc needs in malabsorptive "
                          "conditions")
 
@@ -1098,7 +1142,7 @@ def derive_calcium(spec: PersonSpec) -> Derivation:
     if spec.age < 18:
         value = 1050.0
         modifiers.append("adolescent peak bone mass accrual")
-    if spec.has_disease("osteoporosis", "osteopenia"):
+    if spec.has_condition(OSTEOPOROSIS):
         value = max(value, 1200.0)
         modifiers.append("1200 mg for osteoporosis/osteopenia")
     if spec.pregnant or spec.lactating:
@@ -1125,16 +1169,20 @@ def derive_vitamin_d(spec: PersonSpec) -> Derivation:
     if spec.age > 60:
         value = 800.0
         modifiers.append("800 IU over age 60 (reduced cutaneous synthesis)")
-    if spec.bmi >= 30:
+    # The Endocrine Society's x1.5-3 for obesity is about adipose
+    # sequestration, so the threshold is the one at which Asian Indians carry
+    # that adiposity: BMI 25, not the WHO 30 (Misra 2009).
+    if spec.bmi >= ASIAN_INDIAN_OBESITY_BMI:
         value *= 1.5
         modifiers.append(
-            "x1.5 for BMI >= 30: vitamin D is sequestered in adipose tissue, "
-            "so a given intake produces a lower serum 25(OH)D"
+            "x1.5 for BMI >= 25 (the Asian Indian obesity cut-off): vitamin D "
+            "is sequestered in adipose tissue, so a given intake produces a "
+            "lower serum 25(OH)D"
         )
-    if spec.has_disease("osteoporosis", "osteopenia"):
+    if spec.has_condition(OSTEOPOROSIS):
         value = max(value, 800.0)
         modifiers.append("raised for osteoporosis/osteopenia")
-    if spec.has_disease("vitamin d deficiency"):
+    if spec.has_condition(VITAMIN_D_DEFICIENCY):
         modifiers.append(
             "documented deficiency is treated with a prescribed loading "
             "regimen, not with diet -- this is a maintenance target only"
@@ -1255,12 +1303,12 @@ def derive_iodine(spec: PersonSpec) -> Derivation:
     if spec.lactating:
         value = 250.0
         modifiers.append("250 mcg during lactation")
-    if spec.has_disease("hyperthyroid", "graves"):
+    if spec.has_condition(HYPERTHYROID):
         modifiers.append(
             "in hyperthyroidism, excess iodine can worsen thyrotoxicosis -- "
             "do not use iodine supplements without endocrinology advice"
         )
-    if spec.has_disease("hypothyroid", "hashimoto"):
+    if spec.has_condition(HYPOTHYROID):
         modifiers.append(
             "iodine-sufficient hypothyroidism is not corrected by more iodine; "
             "excess can aggravate autoimmune thyroiditis"
@@ -1281,16 +1329,16 @@ def derive_iodine(spec: PersonSpec) -> Derivation:
 def derive_sodium(spec: PersonSpec) -> Derivation:
     value = SODIUM_LIMIT_MG
     modifiers: list[str] = []
-    if spec.has_disease("hypertension", "high blood pressure", "bp"):
+    if spec.has_condition(HYPERTENSION):
         value = 1500.0
         modifiers.append("1500 mg upper limit for hypertension")
-    if spec.has_disease("chronic kidney", "ckd", "renal"):
+    if spec.has_condition(CKD):
         value = min(value, 1500.0)
         modifiers.append("1500 mg upper limit for chronic kidney disease")
-    if spec.has_disease("heart failure", "cardiac failure", "cardiomyopathy"):
+    if spec.has_condition(HEART_FAILURE):
         value = min(value, 1500.0)
         modifiers.append("1500 mg upper limit in heart failure")
-    if spec.has_disease("cirrhosis", "ascites"):
+    if spec.has_condition(CIRRHOSIS):
         value = min(value, 1500.0)
         modifiers.append("sodium restriction is central to ascites management")
     return Derivation(
@@ -1310,16 +1358,27 @@ def derive_sodium(spec: PersonSpec) -> Derivation:
 def derive_potassium(spec: PersonSpec) -> Derivation:
     value = POTASSIUM_TARGET_MG
     modifiers: list[str] = []
-    if spec.has_disease("hypertension", "high blood pressure"):
+    if spec.has_condition(HYPERTENSION) and not spec.has_condition(CKD):
         value = 4000.0
         modifiers.append("raised to 4000 mg: potassium lowers blood pressure "
                          "and blunts the pressor effect of sodium")
-    if spec.has_disease("chronic kidney", "ckd", "renal"):
+    # KDOQI 2020: adjust dietary potassium to keep serum potassium normal,
+    # rather than restricting every CKD patient. Restrict when the kidneys are
+    # known to be failing to excrete it (stage 4-5, dialysis) or serum K is
+    # already high; otherwise neither raise nor cut it.
+    hyperkalaemic = spec.serum_potassium is not None and spec.serum_potassium > 5.0
+    if spec.has_condition(CKD) and (spec.conditions.advanced_ckd or hyperkalaemic):
         value = min(value, 2500.0)
         modifiers.append(
-            "RESTRICTED to 2500 mg in chronic kidney disease -- impaired "
-            "excretion makes hyperkalaemia a real arrhythmia risk. Your "
-            "nephrologist's limit overrides this."
+            "RESTRICTED to 2500 mg for advanced kidney disease or high serum "
+            "potassium -- impaired excretion makes hyperkalaemia a real "
+            "arrhythmia risk. Your nephrologist's limit overrides this."
+        )
+    elif spec.has_condition(CKD):
+        modifiers.append(
+            "not restricted: in earlier-stage kidney disease potassium is "
+            "limited only if serum potassium is high (KDOQI 2020). Ask for it "
+            "to be checked, especially if you take an ACE inhibitor or ARB."
         )
     if spec.on_medication("lisinopril", "enalapril", "ramipril", "telmisartan",
                           "losartan", "spironolactone", "amiloride"):
@@ -1402,8 +1461,8 @@ def derive_water(spec: PersonSpec) -> Derivation:
     modifiers: list[str] = spec.weight_scaling_note()
 
     restricted = False
-    for needles, ceiling, label in FLUID_RESTRICTIONS:
-        if spec.has_disease(*needles) and value > ceiling:
+    for applies, ceiling, label in FLUID_RESTRICTIONS:
+        if applies(spec) and value > ceiling:
             value = ceiling
             restricted = True
             modifiers.append(
@@ -1414,7 +1473,7 @@ def derive_water(spec: PersonSpec) -> Derivation:
             )
             break
 
-    if spec.has_disease("kidney stone", "nephrolithiasis", "renal calculi"):
+    if spec.has_condition(KIDNEY_STONES):
         if restricted:
             modifiers.append(
                 "high fluid intake would normally be advised for stone "
@@ -1465,8 +1524,7 @@ def carbohydrate_quality_guidance(spec: PersonSpec) -> dict[str, Any]:
     They are still clinically useful, so they are returned as explicit
     *guidance* rather than as a target with a number attached to it.
     """
-    diabetic = spec.has_disease("diabetes", "prediabetes", "pcos", "pcod",
-                               "insulin resistance")
+    diabetic = spec.conditions.has_any(GLYCAEMIC)
     return {
         "applies": True,
         "priority": "high" if diabetic else "standard",
@@ -1618,9 +1676,16 @@ def build_targets(spec: PersonSpec) -> tuple[dict[str, float], dict[str, dict]]:
 
     targets: dict[str, float] = {}
     provenance: dict[str, dict] = {}
+    iron_overload = spec.has_condition(HAEMOCHROMATOSIS, THAL_MAJOR)
     for d in derivations:
         # Every target passes the safety ceiling before it reaches anyone.
         d = apply_upper_limit(spec, d)
+        if d.key == "iron_mg" and iron_overload:
+            # An iron *target* is the wrong instruction when iron must be
+            # restricted. The provenance stays, so the UI can say why.
+            provenance[d.key] = d.as_dict()
+            provenance[d.key].update(value=None, status="not_applicable")
+            continue
         targets[d.key] = _round_sensibly(d.value, d.unit)
         provenance[d.key] = d.as_dict()
         provenance[d.key]["value"] = targets[d.key]

@@ -260,16 +260,66 @@ def test_smoking_adds_35mg_vitamin_c():
     assert smoker["vitamin_c_mg"] == pytest.approx(nonsmoker["vitamin_c_mg"] + 35, abs=1)
 
 
-def test_ckd_restricts_potassium_and_phosphorus():
-    """Impaired excretion makes these ceilings, not targets."""
+_CKD_PERSON = dict(age=55, sex="male", weight_kg=65, height_cm=170,
+                   energy_kcal=2200, protein_g=94, fat_g=64)
+
+
+def test_advanced_ckd_restricts_potassium_and_phosphorus():
+    """At stage 4-5 impaired excretion makes these ceilings, not targets."""
     healthy, _ = build_targets(REFERENCE_MAN)
-    ckd, _ = build_targets(PersonSpec(
-        age=55, sex="male", weight_kg=65, height_cm=170,
-        energy_kcal=2200, protein_g=94, fat_g=64,
-        diseases=("chronic kidney disease",)))
+    ckd, _ = build_targets(PersonSpec(diseases=("CKD stage 4",), **_CKD_PERSON))
     assert ckd["potassium_mg"] < healthy["potassium_mg"]
     assert ckd["phosphorus_mg"] <= 800
     assert ckd["sodium_mg"] <= 1500
+
+
+def test_early_or_unstaged_ckd_is_not_potassium_restricted():
+    """
+    KDOQI 2020 adjusts potassium to serum potassium. Restricting every CKD
+    patient removes the fruit and vegetables that protect blood pressure.
+    """
+    healthy, _ = build_targets(REFERENCE_MAN)
+    for diseases in (("chronic kidney disease",), ("CKD stage 3a",)):
+        ckd, _ = build_targets(PersonSpec(diseases=diseases, **_CKD_PERSON))
+        assert ckd["potassium_mg"] == healthy["potassium_mg"], diseases
+        assert ckd["phosphorus_mg"] > 800, diseases
+        assert ckd["sodium_mg"] <= 1500, diseases
+
+
+def test_high_serum_potassium_restricts_even_in_early_ckd():
+    ckd, _ = build_targets(PersonSpec(
+        diseases=("CKD stage 3a",), serum_potassium=5.6, **_CKD_PERSON))
+    assert ckd["potassium_mg"] <= 2500
+
+
+def test_low_bp_does_not_restrict_sodium():
+    """'low bp' used to match the substring 'bp' and get the hypertension limit."""
+    healthy, _ = build_targets(REFERENCE_MAN)
+    hypotensive, _ = build_targets(PersonSpec(
+        age=30, sex="male", weight_kg=65, height_cm=170, energy_kcal=2710,
+        protein_g=54, fat_g=75, diseases=("low bp",)))
+    assert hypotensive["sodium_mg"] == healthy["sodium_mg"]
+
+
+def test_kidney_stones_are_not_treated_as_kidney_failure():
+    """'renal stones' matched 'renal'; stone formers need potassium and fluid."""
+    healthy, _ = build_targets(REFERENCE_MAN)
+    stones, _ = build_targets(PersonSpec(
+        age=30, sex="male", weight_kg=65, height_cm=170, energy_kcal=2710,
+        protein_g=54, fat_g=75, diseases=("renal stones",)))
+    assert stones["potassium_mg"] == healthy["potassium_mg"]
+    assert stones["phosphorus_mg"] == healthy["phosphorus_mg"]
+    assert stones["water_ml"] >= 3000
+
+
+def test_iron_target_is_withheld_in_iron_overload_but_not_for_trait():
+    common = dict(age=30, sex="female", weight_kg=55, height_cm=158,
+                  energy_kcal=2130, protein_g=46, fat_g=60)
+    major, prov = build_targets(PersonSpec(diseases=("thalassemia major",), **common))
+    assert "iron_mg" not in major
+    assert prov["iron_mg"]["status"] == "not_applicable"
+    trait, _ = build_targets(PersonSpec(diseases=("thalassemia trait",), **common))
+    assert trait["iron_mg"] > 0
 
 
 def test_pregnancy_raises_folate_iron_and_iodine():

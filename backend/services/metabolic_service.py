@@ -23,6 +23,10 @@ import re
 from typing import Any
 
 from loguru import logger
+from backend.services.conditions import (
+    DIABETES, DYSLIPIDAEMIA, HIGH_TG, HYPERTENSION, INSULIN_RESISTANCE, NAFLD, PREDIABETES,
+    parse_conditions,
+)
 
 
 # ── 1. Postprandial Glycemic Excursion Simulator ─────────────────────────────
@@ -413,28 +417,30 @@ def calculate_cardiometabolic_risk(
         score -= pts
         deductions.append({"factor": "Underweight (BMI < 18.5)", "deduction": pts, "risk": "Mild"})
 
-    # 2. Disease context
-    diseases_lower = [d.lower() for d in diseases]
-    if any("type-2 diabetes" in d or "diabetes" in d for d in diseases_lower):
+    # 2. Disease context. Parsed through the shared vocabulary: the substring
+    # test "bp" in d scored "low bp" as hypertension, and "diabetes" in d
+    # labelled type 1 and gestational diabetes "Type-2".
+    conditions = parse_conditions(diseases)
+    if conditions.has_any(DIABETES):
         pts = 22.0
         score -= pts
-        deductions.append({"factor": "Type-2 Diabetes Diagnosis", "deduction": pts, "risk": "High"})
-    elif any("prediabetes" in d or "insulin resistance" in d for d in diseases_lower):
+        deductions.append({"factor": "Diabetes Diagnosis", "deduction": pts, "risk": "High"})
+    elif conditions.has(PREDIABETES, INSULIN_RESISTANCE):
         pts = 14.0
         score -= pts
         deductions.append({"factor": "Prediabetes / Insulin Resistance", "deduction": pts, "risk": "Moderate"})
 
-    if any("hypertension" in d or "bp" in d for d in diseases_lower):
+    if conditions.has(HYPERTENSION):
         pts = 16.0
         score -= pts
         deductions.append({"factor": "Hypertension Diagnosis", "deduction": pts, "risk": "Moderate"})
 
-    if any("fatty liver" in d or "nafld" in d for d in diseases_lower):
+    if conditions.has(NAFLD):
         pts = 12.0
         score -= pts
         deductions.append({"factor": "Metabolic Hepatic Steatosis (Fatty Liver)", "deduction": pts, "risk": "Moderate"})
 
-    if any("cholesterol" in d or "triglyceride" in d for d in diseases_lower):
+    if conditions.has(DYSLIPIDAEMIA, HIGH_TG):
         pts = 10.0
         score -= pts
         deductions.append({"factor": "Atherogenic Dyslipidemia", "deduction": pts, "risk": "Moderate"})
