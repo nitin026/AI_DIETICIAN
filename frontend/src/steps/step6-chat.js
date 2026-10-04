@@ -17,7 +17,7 @@
 //   * The reply is spoken in the language it was written in, detected
 //     server-side, so a Hindi answer is never read out by an English voice.
 
-import { getJSON, postFileWithData, postStream, escapeHtml, toast } from '../api.js';
+import { getJSON, postJSON, postFileWithData, postStream, escapeHtml, toast } from '../api.js';
 import { renderMarkdown } from '../markdown.js';
 import { state } from '../state.js';
 import { emptyState, errorState } from '../ui.js';
@@ -122,6 +122,11 @@ export function renderChat(root) {
     </div>
 
     <div id="chatSuggestions" style="margin-top:1rem;"></div>
+
+    <div class="section-card" style="margin-top:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap;">
+      <span style="flex:1;min-width:200px;">Prefer a person? A dietitian from the clinic team can review your plan or answer this.</span>
+      <button type="button" class="btn btn-secondary btn-sm" id="askDietitianBtn">👩‍⚕️ Ask a dietitian</button>
+    </div>
   `;
   root.appendChild(wrapper);
 
@@ -585,6 +590,18 @@ export function renderChat(root) {
     }
     sugDiv.appendChild(card);
   }
+
+  // Human hand-off: the request lands on the clinic dashboard.
+  wrapper.querySelector('#askDietitianBtn')?.addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const lastQuestion = [...state.chatMessages].reverse().find((m) => m.role === 'user')?.content || '';
+    const resp = await postJSON('/api/care/request', { reason: 'question', message: lastQuestion.slice(0, 1000) });
+    btn.disabled = false;
+    if (!resp) return;
+    state.chatMessages.push({ role: 'assistant', content: resp.message });
+    renderHistory();
+  });
 
   if (state._prefilledChat) {
     chatInput.value = state._prefilledChat;

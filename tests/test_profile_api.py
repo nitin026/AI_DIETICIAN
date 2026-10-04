@@ -46,3 +46,15 @@ def test_me_reports_the_role_so_clinic_tools_can_be_hidden(auth_user):
     client = TestClient(app)
     _, headers = auth_user(client)
     assert client.get("/api/auth/me", headers=headers).json()["role"] == "patient"
+
+
+def test_ask_a_dietitian_reaches_the_clinic_dashboard(auth_user):
+    from backend.services.storage_service import storage
+    client = TestClient(app)
+    user_id, headers = auth_user(client)
+    resp = client.post("/api/care/request", headers=headers,
+                       json={"reason": "plan_review", "message": "Is my diabetes plan right?"})
+    assert resp.status_code == 200 and resp.json()["status"] == "requested"
+    queued = [m for m in storage.list_records("communication_messages", user_id)
+              if m.get("intent") == "dietitian_request:plan_review"]
+    assert queued and queued[0]["risk_level"] == "medium"

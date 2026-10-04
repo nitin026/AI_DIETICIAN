@@ -138,6 +138,12 @@ function reportFailure(endpoint, err, { timeout, silent, retry, verb = 'Request'
     variant = 'warning';
     message = safetyMessage(err.detail);
     detail = 'Please speak to a doctor or dietitian. Emergency: 112 · Ambulance: 108 · Tele-MANAS: 14416';
+    // Offer the clinic team directly rather than leaving the user stranded.
+    retry = () => request('/api/care/request', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'safety_referral', message: message.slice(0, 1000) }),
+    }, {}).then((r) => r && toast.success('Sent to the clinic team. A dietitian will contact you.'));
   } else if (err.status === 422) {
     variant = 'warning';
     message = `The ${label} request was rejected as invalid. Check the form values and try again.`;
@@ -154,7 +160,8 @@ function reportFailure(endpoint, err, { timeout, silent, retry, verb = 'Request'
   (variant === 'warning' ? toast.warning : toast.error)(message, {
     detail,
     dedupeKey: `api:${endpoint}:${isAbort ? 'timeout' : err.status || 'network'}`,
-    action: typeof retry === 'function' ? { label: 'Retry', onClick: retry } : undefined,
+    action: typeof retry === 'function'
+      ? { label: err.status === 409 ? 'Ask a dietitian' : 'Retry', onClick: retry } : undefined,
   });
 }
 
