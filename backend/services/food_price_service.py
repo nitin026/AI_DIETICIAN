@@ -101,7 +101,7 @@ FOOD_PRICE_CATALOG: tuple[FoodPrice, ...] = (
     FoodPrice("karela", ("karela", "bitter gourd"), "Vegetables", 60, 17, 1, 2.8, "low", 80),
     FoodPrice("beans", ("beans", "french beans", "green beans"), "Vegetables", 70, 31, 1.8, 2.7, "low", 80),
     FoodPrice("brinjal", ("brinjal", "baingan", "eggplant", "aubergine"), "Vegetables", 40, 25, 1, 3, "low", 100),
-    FoodPrice("pumpkin", ("pumpkin", "kaddu", "sitaphal"), "Vegetables", 30, 26, 1, 0.5, "low", 100),
+    FoodPrice("pumpkin", ("pumpkin", "kaddu"), "Vegetables", 30, 26, 1, 0.5, "low", 100),
     FoodPrice("salad", ("salad", "green salad", "kachumber salad"), "Vegetables", 60, 25, 1.3, 1.8, "low", 80),
     FoodPrice("nuts", ("nuts", "mixed nuts", "dry fruits", "cashew", "kaju", "walnut"), "Nuts & Seeds", 900, 570, 18, 7, "high", 25),
     FoodPrice("makhana", ("makhana", "fox nut", "lotus seed"), "Nuts & Seeds", 900, 347, 9.7, 14.5, "high", 20),
@@ -116,7 +116,84 @@ FOOD_PRICE_CATALOG: tuple[FoodPrice, ...] = (
     FoodPrice("lemon", ("lemon", "nimbu", "lime", "tamarind", "imli"), "Spices", 100, 29, 1.1, 2.8, "low", 15),
     FoodPrice("chutney", ("chutney", "sauce", "pickle", "achar"), "Spices", 200, 120, 3, 4, "medium", 25),
     FoodPrice("water", ("water", "pani"), "Beverages", 0, 0, 0, 0, "low", 250),
+
+    # ---- Foods added with the IFCT 2017 composition rows (Oct 2026). Typical
+    # Indian retail prices per kg; estimates, as the grocery list says. Their
+    # energy, protein and fibre are filled in from food_composition below.
+    FoodPrice("barley", ("barley", "jau"), "Grains", 70, 0, 0, 0, "low", 60),
+    FoodPrice("maize flour", ("maize flour", "makki", "makki atta"), "Grains", 50, 0, 0, 0, "low", 60),
+    FoodPrice("amaranth seed", ("rajgira", "amaranth seed", "ramdana"), "Grains", 180, 0, 0, 0, "medium", 50),
+    FoodPrice("sabudana", ("sabudana", "sago", "tapioca pearls"), "Grains", 90, 0, 0, 0, "low", 50),
+    FoodPrice("kuttu", ("kuttu", "buckwheat"), "Grains", 160, 0, 0, 0, "medium", 50),
+    FoodPrice("whole moong", ("whole moong", "sabut moong", "mung bean"), "Protein", 120, 0, 0, 0, "low", 60),
+    FoodPrice("horse gram", ("horse gram", "kulthi", "kollu"), "Protein", 110, 0, 0, 0, "low", 60),
+    FoodPrice("cowpea", ("cowpea", "lobia", "chawli"), "Protein", 110, 0, 0, 0, "low", 60),
+    FoodPrice("moth bean", ("moth bean", "matki"), "Protein", 120, 0, 0, 0, "low", 60),
+    FoodPrice("khoa", ("khoa", "khoya", "mawa"), "Dairy", 400, 0, 0, 0, "high", 30),
+    FoodPrice("catla", ("catla", "katla"), "Protein", 220, 0, 0, 0, "medium", 120, {"bengal": 0.9, "east": 0.9}),
+    FoodPrice("mackerel", ("mackerel", "bangda", "surmai", "seer fish"), "Protein", 240, 0, 0, 0, "medium", 120, {"coastal": 0.85, "kerala": 0.85}),
+    FoodPrice("hilsa", ("hilsa", "ilish"), "Protein", 900, 0, 0, 0, "high", 100, {"bengal": 0.9}),
+    FoodPrice("sardine", ("sardine", "mathi"), "Protein", 160, 0, 0, 0, "low", 120, {"kerala": 0.8, "coastal": 0.85}),
+    FoodPrice("tuna", ("tuna",), "Protein", 350, 0, 0, 0, "high", 100),
+    FoodPrice("crab", ("crab", "kekda"), "Protein", 450, 0, 0, 0, "high", 120),
+    FoodPrice("pork", ("pork",), "Protein", 350, 0, 0, 0, "high", 120, {"northeast": 0.85}),
+    FoodPrice("beef", ("beef", "buff", "carabeef"), "Protein", 300, 0, 0, 0, "medium", 120, {"kerala": 0.9, "northeast": 0.9}),
+    FoodPrice("amaranth leaves", ("amaranth leaves", "chaulai", "cholai"), "Vegetables", 40, 0, 0, 0, "low", 100),
+    FoodPrice("mustard greens", ("sarson", "mustard greens", "mustard leaves"), "Vegetables", 40, 0, 0, 0, "low", 100, {"north": 0.9, "punjabi": 0.9}),
+    FoodPrice("drumstick leaves", ("drumstick leaves", "moringa leaves"), "Vegetables", 80, 0, 0, 0, "low", 50, {"south": 0.8}),
+    FoodPrice("beetroot", ("beetroot", "chukandar"), "Vegetables", 40, 0, 0, 0, "low", 100),
+    FoodPrice("radish", ("radish", "mooli"), "Vegetables", 30, 0, 0, 0, "low", 100),
+    FoodPrice("ridge gourd", ("ridge gourd", "turai", "tori"), "Vegetables", 50, 0, 0, 0, "low", 100),
+    FoodPrice("snake gourd", ("snake gourd", "padwal", "chichinda"), "Vegetables", 50, 0, 0, 0, "low", 100),
+    FoodPrice("capsicum", ("capsicum", "shimla mirch", "bell pepper"), "Vegetables", 80, 0, 0, 0, "low", 80),
+    FoodPrice("drumstick", ("drumstick", "sahjan", "moringa pods"), "Vegetables", 80, 0, 0, 0, "low", 80, {"south": 0.85}),
+    FoodPrice("arbi", ("arbi", "colocasia", "taro"), "Vegetables", 60, 0, 0, 0, "low", 100),
+    FoodPrice("yam", ("yam", "suran", "jimikand"), "Vegetables", 50, 0, 0, 0, "low", 100),
+    FoodPrice("mushroom", ("mushroom", "khumbi"), "Vegetables", 250, 0, 0, 0, "medium", 100),
+    FoodPrice("mango", ("mango", "aam"), "Fruits", 120, 0, 0, 0, "medium", 150),
+    FoodPrice("pomegranate", ("pomegranate", "anar"), "Fruits", 180, 0, 0, 0, "medium", 150),
+    FoodPrice("grapes", ("grapes", "angoor"), "Fruits", 100, 0, 0, 0, "medium", 100),
+    FoodPrice("watermelon", ("watermelon", "tarbooz"), "Fruits", 25, 0, 0, 0, "low", 200),
+    FoodPrice("pineapple", ("pineapple", "ananas"), "Fruits", 70, 0, 0, 0, "low", 150),
+    FoodPrice("sapota", ("sapota", "chikoo", "chiku"), "Fruits", 80, 0, 0, 0, "low", 100),
+    FoodPrice("amla", ("amla", "gooseberry"), "Fruits", 80, 0, 0, 0, "low", 50),
+    FoodPrice("dates", ("dates", "khajoor"), "Fruits", 300, 0, 0, 0, "medium", 30),
+    FoodPrice("raisins", ("raisins", "kishmish"), "Fruits", 350, 0, 0, 0, "medium", 20),
+    FoodPrice("flaxseed", ("flaxseed", "flax seeds", "alsi", "linseed"), "Nuts & Seeds", 200, 0, 0, 0, "low", 10),
+    FoodPrice("garden cress seeds", ("garden cress seeds", "halim", "aliv"), "Nuts & Seeds", 300, 0, 0, 0, "low", 10),
+    FoodPrice("chia", ("chia",), "Nuts & Seeds", 600, 0, 0, 0, "high", 10),
+    FoodPrice("fenugreek seeds", ("fenugreek seeds", "methi seeds", "methi dana"), "Spices", 160, 0, 0, 0, "low", 5),
+    FoodPrice("salt", ("salt", "namak"), "Spices", 25, 0, 0, 0, "low", 5),
 )
+
+
+def _nutrition_from_composition(catalog: tuple[FoodPrice, ...]) -> tuple[FoodPrice, ...]:
+    """
+    Take energy, protein and fibre from services/food_composition.py, the one
+    sourced table, so the price list can never disagree with it about a food.
+    The price list used to carry its own copies, and they drifted (chicken
+    stayed at a cooked 239 kcal after composition moved to IFCT raw values).
+    """
+    from dataclasses import replace
+
+    from backend.services.food_composition import FOOD_COMPOSITION
+
+    by_name = {food.name: food for food in FOOD_COMPOSITION}
+    updated = []
+    for item in catalog:
+        food = by_name.get(item.name)
+        if food is not None:
+            item = replace(
+                item,
+                calories_per_100g=food.kcal,
+                protein_per_100g=food.protein_g,
+                fiber_per_100g=food.fiber_g,
+            )
+        updated.append(item)
+    return tuple(updated)
+
+
+FOOD_PRICE_CATALOG = _nutrition_from_composition(FOOD_PRICE_CATALOG)
 
 PRICE_OVERRIDE_PATH = Path("data/food_prices.json")
 GOV_PRICE_CACHE_PATH = Path("data/gov_food_prices_cache.json")

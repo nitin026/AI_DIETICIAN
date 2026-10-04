@@ -53,8 +53,12 @@ def test_every_row_is_physically_coherent():
         if food.kcal == 0:
             continue
         available_carbs = max(food.carbs_g - food.fiber_g, 0.0)
+        # IFCT 2017 counts only *soluble* fibre towards energy (8 kJ/g), so
+        # for its rows the fibre term is dropped; insoluble fibre dominates in
+        # foods like guava, and 2 kcal/g of total fibre overstates them.
+        fibre_kcal = 0.0 if food.source.startswith("IFCT") else food.fiber_g * 2
         from_macros = (
-            food.protein_g * 4 + available_carbs * 4 + food.fat_g * 9 + food.fiber_g * 2
+            food.protein_g * 4 + available_carbs * 4 + food.fat_g * 9 + fibre_kcal
         )
         # A wide band, deliberately. Published tables use food-specific Atwater
         # factors — citrus and pulses both sit well off the generic 4/4/9 — so a
@@ -270,3 +274,57 @@ def test_two_labels_for_the_same_food_are_not_counted_twice():
     assert with_duplicate.calories == without.calories
     # A duplicate is understood, not unknown — it must not downgrade confidence.
     assert with_duplicate.confidence == "computed"
+
+
+# ── IFCT 2017 sourcing (Phase 2.6) ──────────────────────────────────────────
+
+@pytest.mark.parametrize("name, code", [
+    ("rice", "A015"), ("atta", "A019"), ("toor dal", "B021"), ("moong dal", "B010"),
+    ("spinach", "C033"), ("paneer", "L003"), ("egg", "M001"), ("fish", "S006"),
+])
+def test_staples_are_sourced_from_ifct(name, code):
+    row = next(food for food in FOOD_COMPOSITION if food.name == name)
+    assert "IFCT 2017" in row.source and code in row.source
+
+
+def test_every_row_states_its_source():
+    assert all(food.source for food in FOOD_COMPOSITION)
+
+
+def test_meat_is_raw_not_cooked():
+    """USDA *roasted* chicken (239 kcal, 27.3 g protein) was labelled raw."""
+    chicken = find_composition("chicken")
+    assert chicken.kcal < 200 and chicken.protein_g < 22
+
+
+def test_raw_milled_rice_matches_ifct():
+    rice = find_composition("rice")
+    # IFCT 2017 A015: protein 7.94, fat 0.52 g per 100 g.
+    assert rice.protein_g == pytest.approx(7.9, abs=0.1)
+    assert rice.fat_g == pytest.approx(0.5, abs=0.1)
+
+
+def test_non_veg_does_not_match_veg():
+    assert find_composition("non-veg thali") is None
+
+
+def test_sitaphal_is_custard_apple_but_sitaphal_sabzi_is_pumpkin():
+    assert find_composition("sitaphal").name == "custard apple"
+    assert find_composition("sitaphal ki sabzi").name == "pumpkin"
+
+
+def test_salt_resolves_and_carries_sodium():
+    salt = find_composition("salt")
+    assert salt is not None and salt.kcal == 0 and salt.micros["sodium_mg"] > 38000
+
+
+def test_butter_is_not_costed_as_ghee():
+    assert find_composition("butter").name == "butter"
+    assert find_composition("butter").kcal < find_composition("ghee").kcal
+
+
+def test_meals_report_household_measures_and_minerals():
+    meal = estimate_meal_nutrition(["atta", "toor dal", "ghee", "spinach"], 600)
+    assert "roti" in meal.household["atta"]
+    assert "tsp" in meal.household["ghee"]
+    assert meal.micros["potassium_mg"] > 0
