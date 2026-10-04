@@ -49,6 +49,8 @@ from backend.routers import (
 
 configure_logger()
 settings = get_settings()
+# Fail at import, before uvicorn binds a port, rather than on the first login.
+settings.require_secure_settings()
 
 
 @asynccontextmanager

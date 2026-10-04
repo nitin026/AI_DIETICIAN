@@ -4,10 +4,14 @@ Centralised application settings loaded from environment / .env file.
 Supports Gemini, Ollama (local), HuggingFace (router API), and Groq.
 """
 from functools import lru_cache
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    # Credentials are declared repr=False. A Settings object is printed by
+    # pytest assertion rewriting and by any traceback that shows locals, and
+    # it printed every API key in full when it was.
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -19,7 +23,7 @@ class Settings(BaseSettings):
     llm_provider: str = "groq"
 
     # Gemini (Google AI Studio)
-    gemini_api_key: str = ""
+    gemini_api_key: str = Field(default="", repr=False)
     gemini_model: str = "gemini-2.5-flash"
 
     # â”€â”€ Ollama (Local) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
@@ -27,13 +31,13 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.1"              # any model pulled via: ollama pull <model>
 
     # â”€â”€ HuggingFace (New Router API) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
-    hf_api_token: str = ""                      # from huggingface.co/settings/tokens
+    hf_api_token: str = Field(default="", repr=False)  # from huggingface.co/settings/tokens
     hf_model_id: str = "mistralai/Mistral-7B-Instruct-v0.3"  # free & supported model
     biomistral_model_id: str = "m/biomistral"
     biomistral_base_url: str = "http://localhost:11434"
 
     # ── Groq (Free & Fast - Recommended) ──────────────────────────
-    groq_api_key: str = ""                      # from console.groq.com
+    groq_api_key: str = Field(default="", repr=False)  # from console.groq.com
     groq_model: str = "openai/gpt-oss-120b" # fast & reliable model
     clinical_llm_provider: str = "groq"
     clinical_llm_model: str = "openai/gpt-oss-120b"
@@ -68,12 +72,15 @@ class Settings(BaseSettings):
     # Communication provider adapter
     communication_provider: str = "mock"
     plivo_auth_id: str = ""
-    plivo_auth_token: str = ""
+    plivo_auth_token: str = Field(default="", repr=False)
     plivo_source_number: str = ""
     # â”€â”€ Streamlit Frontend â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     backend_url: str = "http://localhost:8000"
     # ── Authentication & Security ─────────────────────────────────
-    jwt_secret_key: str = "ai-dietitian-production-secret-key-change-me"
+    #: No default. A committed default is a public signing key: anyone who has
+    #: read the repo can mint a token for any user, clinicians included.
+    #: `require_secure_settings()` refuses to start without a real one.
+    jwt_secret_key: str = Field(default="", repr=False)
     jwt_algorithm: str = "HS256"
     # A day, not a fortnight. Revocation (services/token_service) is a denylist
     # and is only as available as the database, so the token's own lifetime is
@@ -95,7 +102,15 @@ class Settings(BaseSettings):
     # ── Demo personas ─────────────────────────────────────────────
     # Seeds fictional patient accounts and mints tokens for them. Fine for a
     # pitch environment; turn it off anywhere real accounts exist.
-    enable_demo_personas: bool = True
+    # Off by default: /api/demo/activate needs no login, so leaving it on in a
+    # deployment hands a session to anyone who finds the URL.
+    enable_demo_personas: bool = False
+
+    # ── Deployment environment ────────────────────────────────────
+    #: "dev" | "staging" | "prod". Production refuses insecure settings outright.
+    app_env: str = "dev"
+    #: Lets a developer run locally with a weak JWT secret. Ignored outside dev.
+    allow_insecure_dev_secret: bool = False
 
     # ── CORS ──────────────────────────────────────────────────────
     # Comma-separated origin allowlist. "*" was the old value; with credentials
@@ -130,6 +145,47 @@ class Settings(BaseSettings):
     #: Turns of conversation given to the model as context. Read by
     #: chat_router when it loads history for a prompt.
     max_chat_history_messages: int = 16
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() in {"prod", "production"}
+
+    def jwt_secret_problem(self) -> str | None:
+        """Describe why the JWT secret is unsafe, or None when it is acceptable."""
+        secret = self.jwt_secret_key or ""
+        if not secret:
+            return "JWT_SECRET_KEY is not set"
+        if len(secret.encode("utf-8")) < 32:
+            return "JWT_SECRET_KEY is shorter than 32 bytes"
+        lowered = secret.lower()
+        if any(marker in lowered for marker in ("change-me", "change_me", "default", "secret-key")):
+            return "JWT_SECRET_KEY is a placeholder value"
+        return None
+
+    def require_secure_settings(self) -> None:
+        """
+        Refuse to run with settings that make the deployment exploitable.
+
+        Called at import time by main.py and again when a token is signed or
+        verified, so neither `uvicorn backend.main:app` nor a test client can
+        sidestep it.
+        """
+        problem = self.jwt_secret_problem()
+        dev_override = (
+            self.app_env.strip().lower() == "dev" and self.allow_insecure_dev_secret
+        )
+        if problem and not dev_override:
+            raise RuntimeError(
+                f"{problem}. Generate one with "
+                "`python -c \"import secrets; print(secrets.token_hex(32))\"` "
+                "and set JWT_SECRET_KEY. For throwaway local runs only, "
+                "APP_ENV=dev with ALLOW_INSECURE_DEV_SECRET=1 skips this check."
+            )
+        if self.is_production and self.enable_demo_personas:
+            raise RuntimeError(
+                "ENABLE_DEMO_PERSONAS must be off when APP_ENV=prod: the demo "
+                "route issues sessions without a login."
+            )
 
     # â”€â”€ Derived helpers â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     @property

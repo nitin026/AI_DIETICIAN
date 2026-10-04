@@ -8,7 +8,6 @@ import base64
 import hashlib
 import hmac
 import json
-import os
 from uuid import uuid4
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -83,7 +82,8 @@ def create_access_token(data: dict[str, Any], expires_delta: timedelta | None = 
     The `jti` is what makes logout possible: see services/token_service.
     """
     settings = get_settings()
-    secret = settings.jwt_secret_key or os.environ.get("JWT_SECRET_KEY", "default-secret-key-1234")
+    settings.require_secure_settings()
+    secret = settings.jwt_secret_key
     algorithm = getattr(settings, "jwt_algorithm", "HS256")
     days = getattr(settings, "jwt_access_token_expire_days", 14)
 
@@ -119,7 +119,8 @@ def decode_access_token(token: str) -> dict[str, Any] | None:
     if not token:
         return None
     settings = get_settings()
-    secret = settings.jwt_secret_key or os.environ.get("JWT_SECRET_KEY", "default-secret-key-1234")
+    settings.require_secure_settings()
+    secret = settings.jwt_secret_key
     algorithm = getattr(settings, "jwt_algorithm", "HS256")
 
     if _HAS_PYJWT:

@@ -12,12 +12,30 @@ in ./data.
 """
 from __future__ import annotations
 
+import os
+import secrets
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+# Isolate the suite before anything imports backend.config. Settings are cached
+# and the engine is built at import time, so this has to happen here, at module
+# level, not in a fixture. Environment variables beat .env in pydantic-settings.
+#
+# DATABASE_URL: the suite used to write into ./data/dietitian.db. After a few
+# hundred runs that file held ~800 fixture accounts, 26 of them clinicians with
+# a password printed in this file -- working logins if the file ever shipped.
+_TEST_DB_DIR = tempfile.mkdtemp(prefix="dietitian-tests-")
+os.environ["DATABASE_URL"] = f"sqlite:///{Path(_TEST_DB_DIR, 'test.db').as_posix()}"
+# A per-run signing key: the app now refuses placeholder secrets.
+os.environ["JWT_SECRET_KEY"] = secrets.token_hex(32)
+os.environ["APP_ENV"] = "dev"
+# The demo routes are off by default; the suite exercises them deliberately.
+os.environ.setdefault("ENABLE_DEMO_PERSONAS", "true")
 
 
 @pytest.fixture(scope="session", autouse=True)
