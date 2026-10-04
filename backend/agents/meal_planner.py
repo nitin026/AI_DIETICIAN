@@ -29,6 +29,7 @@ from backend.services.food_price_service import (
 from backend.services.conditions import parse_conditions
 from backend.services.food_composition import estimate_meal_nutrition
 from backend.services.food_ontology import ExclusionSet, build_exclusions
+from backend.services import my_plate
 from backend.services.youtube_service import get_recipe_url
 from backend.services.quality_control_service import critique_meal_plan
 from backend.prompts.critic_prompts import build_meal_plan_regeneration_prompt
@@ -207,6 +208,11 @@ class MealPlannerAgent:
         # Recompute totals: an emptied slot must not still be credited to the day.
         for day_plan in generated_days:
             day_plan["daily_totals"] = self._sum_day(day_plan, daily_targets)
+            day_plan["food_groups"] = my_plate.day_coverage(
+                {key: day_plan[key] for key in MEAL_KEYS},
+                float(daily_targets.get("calories") or 2000),
+            )
+            day_plan["fasting"] = preference_profile.fasting_on(day_plan.get("day"))
 
         week: list[dict] = []
         groceries: dict[str, str] = {}
@@ -241,6 +247,7 @@ class MealPlannerAgent:
                 f"because the AI planner was unavailable ({'; '.join(dict.fromkeys(degraded_reasons))})."
                 if template_days else None
             ),
+            exclusion_notes=self.exclusion_terms(preference_profile, health_profile).notes,
         )
 
     @staticmethod
@@ -690,6 +697,7 @@ class MealPlannerAgent:
             "fat_g": nutrition.fat_g,
             "fiber_g": nutrition.fiber_g,
             "portions_g": nutrition.portions,
+            "household_measures": nutrition.household,
             "nutrition_confidence": nutrition.confidence,
             "unresolved_ingredients": nutrition.unresolved,
         }
@@ -748,11 +756,15 @@ class MealPlannerAgent:
         used_meals: list[str],
         used_ingredients: list[str],
     ) -> dict:
+        exclusions = self.exclusion_terms(preference_profile, health_profile, day_name)
+        # Data minimisation: the planner needs the clinical facts, not who the
+        # person is. Name and occupation are not sent to the model provider.
+        health_for_llm = health_profile.model_dump(mode="json", exclude={"name", "occupation"})
         prompt = build_single_day_prompt(
             day_name=day_name,
             day_number=day_number,
             daily_targets=daily_targets,
-            health_profile=health_profile.model_dump(mode="json"),
+            health_profile=health_for_llm,
             medication_warnings=medication_warnings(health_profile.medications),
             preference_profile=preference_profile.model_dump(mode="json"),
             price_context=food_price_context(
@@ -760,6 +772,8 @@ class MealPlannerAgent:
             ),
             used_meals=used_meals,
             icmr_context=icmr_context,
+            avoid=sorted({rule[2] for rule in exclusions.rules}),
+            fasting=preference_profile.fasting_on(day_name),
         )
         best_normalized = None
         best_score = -1.0

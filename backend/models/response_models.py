@@ -4,7 +4,7 @@ Pydantic v2 response schemas – all LLM outputs are validated against these.
 """
 from __future__ import annotations
 
-from typing import Dict, List, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -122,6 +122,8 @@ class Meal(BaseModel):
     fiber_g: Optional[float] = None
     #: Dry/raw grams per ingredient that produce the macros above.
     portions_g: Dict[str, float] = Field(default_factory=dict)
+    #: The same portions as kitchen measures ("2 rotis (approx.)", "1 tsp").
+    household_measures: Dict[str, str] = Field(default_factory=dict)
     #: "computed" (every ingredient resolved), "estimated" (most did) or
     #: "unavailable" (too few did — macros are null).
     nutrition_confidence: str = "computed"
@@ -155,6 +157,11 @@ class DayPlan(BaseModel):
     evening_snack: Meal
     dinner: Meal
     daily_totals: DailyTargets
+    #: Grams per ICMR "My Plate for the Day" food group versus the scaled
+    #: targets (services/my_plate.py).
+    food_groups: Optional[Dict[str, Any]] = None
+    #: The fasting rules applied to this day, if any (e.g. "navratri").
+    fasting: Optional[str] = None
 
 
 class MealPlanResponse(BaseModel):
@@ -173,6 +180,9 @@ class MealPlanResponse(BaseModel):
     degraded: bool = False
     degraded_days: List[str] = Field(default_factory=list)
     degraded_reason: Optional[str] = None
+    #: Notes from the exclusion rules (e.g. "check labels", halal sourcing,
+    #: potassium leaching) that the user should see with the plan.
+    exclusion_notes: List[str] = Field(default_factory=list)
     disclaimer: str = (
         "This AI dietitian is an informational assistant and is not a substitute "
         "for professional medical advice, diagnosis, or treatment."

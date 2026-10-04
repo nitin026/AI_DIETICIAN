@@ -10,6 +10,7 @@ from backend.models.request_models import MealPlanRequest
 from backend.models.response_models import MealPlanResponse
 from backend.services import job_service
 from backend.services.nutrition_service import compute_baseline_nutrients
+from backend.services.safety_gate import assess_fasting
 from backend.services.recipe_service import generate_recipe_steps
 
 router = APIRouter(dependencies=[Depends(current_user_id)])
@@ -27,6 +28,14 @@ def _resolve_targets(request: MealPlanRequest) -> dict:
     """
     baseline = compute_baseline_nutrients(request.health_profile, request.preference_profile)
     safety = baseline["safety"]
+    fasting = getattr(request.preference_profile.fasting_mode, "value", None)
+    fasting_gate = assess_fasting(request.health_profile, fasting)
+    if fasting_gate.findings:
+        merged = dict(safety)
+        merged["findings"] = safety["findings"] + [f.as_dict() for f in fasting_gate.findings]
+        if {"refer": 2, "emergency": 3}.get(fasting_gate.action, 0) > {"refer": 2, "emergency": 3}.get(safety["action"], 0):
+            merged["action"] = fasting_gate.action
+        safety = merged
     if safety["action"] in ("refer", "emergency"):
         findings = [f for f in safety["findings"] if f["action"] in ("refer", "emergency")]
         raise HTTPException(

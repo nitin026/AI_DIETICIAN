@@ -8,29 +8,9 @@ DISCLAIMER = (
 )
 
 
-INTERACTION_RULES: dict[str, list[str]] = {
-    "warfarin": [
-        "Keep vitamin K intake consistent; sudden large changes in spinach, kale, methi, or broccoli can affect warfarin response.",
-    ],
-    "metformin": [
-        "Long-term metformin use can increase B12 deficiency risk; discuss B12 testing with your clinician.",
-    ],
-    "insulin": [
-        "Do not skip meals after insulin without clinician guidance; monitor for hypoglycemia symptoms.",
-    ],
-    "sulfonylurea": [
-        "Skipping meals with sulfonylurea diabetes medicines can increase hypoglycemia risk.",
-    ],
-    "lisinopril": [
-        "ACE inhibitors may raise potassium; avoid potassium supplements unless prescribed.",
-    ],
-    "amlodipine": [
-        "For hypertension, keep sodium low and avoid grapefruit-heavy routines unless your clinician approves.",
-    ],
-    "levothyroxine": [
-        "Take levothyroxine away from calcium, iron, soy, and high-fibre supplements by several hours.",
-    ],
-}
+# The interaction table that lived here (seven keywords; "sulfonylurea"
+# matched no real drug name) is replaced by services/drug_nutrient.py, which
+# the nutrient report also uses, so the two can no longer disagree.
 
 
 UNSAFE_PATTERNS = (
@@ -46,12 +26,9 @@ UNSAFE_PATTERNS = (
 
 
 def medication_warnings(medications: list[str]) -> list[str]:
-    warnings: list[str] = []
-    meds = " ".join(medications).lower()
-    for keyword, notes in INTERACTION_RULES.items():
-        if keyword in meds:
-            warnings.extend(notes)
-    return warnings
+    from backend.services.drug_nutrient import interaction_notes
+
+    return interaction_notes(medications)
 
 
 def safety_response_needed(message: str) -> bool:

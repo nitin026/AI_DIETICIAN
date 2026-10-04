@@ -208,6 +208,44 @@ def assess_profile(profile: Any, conditions: ConditionProfile | None = None) -> 
     return result
 
 
+def assess_fasting(profile: Any, fasting_mode: str | None, result: GateResult | None = None) -> GateResult:
+    """
+    Fasting with diabetes (IDF-DAR Diabetes and Ramadan Practical Guidelines
+    2021 risk categories; RSSDI 2022). Type 1 diabetes, insulin or a
+    sulfonylurea make a fast high risk for hypoglycaemia, and SGLT2
+    inhibitors for dehydration and ketoacidosis: doses need changing before
+    the fast, which is a clinician's decision.
+    """
+    result = result or GateResult()
+    if not fasting_mode or fasting_mode == "none":
+        return result
+    meds = list(getattr(profile, "medications", []) or [])
+    conditions = parse_conditions(getattr(profile, "diseases", []))
+    label = {"ramadan": "Ramadan", "navratri": "Navratri", "ekadashi": "Ekadashi"}.get(
+        fasting_mode, "a vrat")
+    if conditions.has(T1DM) or drug_nutrient.has_class(meds, *drug_nutrient.HYPOGLYCAEMIA_RISK):
+        result.add("fasting_on_hypoglycaemic_treatment", "refer",
+                   f"Fasting for {label} on insulin or a sulfonylurea (or with type 1 diabetes) "
+                   "carries a high risk of dangerously low sugar. Please see your doctor before "
+                   "the fast to adjust doses and plan glucose checks; this app will not plan the "
+                   "fast until then.")
+    elif drug_nutrient.has_class(meds, "sglt2_inhibitor"):
+        result.add("fasting_on_sglt2", "allow_with_warning",
+                   f"Fasting for {label} on an SGLT2 inhibitor raises the risk of dehydration and "
+                   "ketoacidosis. Drink plenty between fasts and ask your doctor about the dose.")
+    elif conditions.has_any(DIABETES):
+        result.add("fasting_with_diabetes", "allow_with_warning",
+                   f"Check your blood sugar during the {label} fast and break it if it falls "
+                   "below 70 mg/dL or rises above 300 mg/dL (IDF-DAR 2021).")
+    if getattr(profile, "pregnant", False):
+        result.add("fasting_in_pregnancy", "allow_with_warning",
+                   "Fasting in pregnancy should be discussed with your obstetrician.")
+    if int(getattr(profile, "age", 30)) < 12:
+        result.add("fasting_child", "allow_with_warning",
+                   "Young children are generally not expected to keep full fasts.")
+    return result
+
+
 def no_deficit_reasons(profile: Any, conditions: ConditionProfile) -> list[str]:
     """Why a calorie deficit must not be applied, if anything. Used by the energy engine."""
     reasons = []

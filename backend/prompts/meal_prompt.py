@@ -21,8 +21,29 @@ def build_single_day_prompt(
     price_context: dict,
     used_meals: list[str],
     icmr_context: list[str],
+    avoid: list[str] | None = None,
+    fasting: str | None = None,
 ) -> str:
-    return f"""Generate day {day_number} of 7: {day_name}.
+    avoid_block = (
+        "NEVER INCLUDE (allergies, diet, fasting and medical rules -- a dish containing any of "
+        "these will be rejected):\n" + ", ".join(avoid) + "\n\n"
+    ) if avoid else ""
+    fasting_block = {
+        "navratri": "TODAY IS A NAVRATRI VRAT DAY: no rice, wheat or other cereals, no dal or "
+                    "besan, no onion or garlic, no common salt (use sendha namak). Use sabudana, "
+                    "kuttu, singhara, rajgira, samak rice, potato, sweet potato, arbi, fruit, milk, "
+                    "curd, paneer, makhana and nuts.\n\n",
+        "ekadashi": "TODAY IS EKADASHI: no grains (especially rice) and no pulses. Use fruit, milk, "
+                    "curd, nuts, potato, sabudana and other vrat staples.\n\n",
+        "weekly_vrat": "TODAY IS A VRAT DAY: no cereals or pulses, no onion or garlic, sendha namak "
+                       "instead of common salt. Use vrat staples (sabudana, kuttu, singhara, "
+                       "rajgira, samak rice, potato, fruit, dairy, nuts).\n\n",
+        "ramadan": "RAMADAN: breakfast is sehri (before dawn) -- slow-digesting, protein and fibre, "
+                   "fluids; evening_snack is iftar (dates, water, fruit, light food); dinner after "
+                   "iftar. Mid-morning snack and lunch fall in fasting hours: make them light "
+                   "pre-dawn or post-iftar items and say so in the dish name. No pork or alcohol.\n\n",
+    }.get(fasting or "", "")
+    return avoid_block + fasting_block + f"""Generate day {day_number} of 7: {day_name}.
 
 USER HEALTH PROFILE:
 {json.dumps(health_profile, ensure_ascii=True)}
@@ -55,6 +76,12 @@ Optimize nutrient fulfillment under that cap: minimize calorie, protein, fat, ca
 For low budget, prioritize the highest-affordability foods and avoid premium foods.
 For medium budget, mix economical staples with moderate variety.
 For high budget, include more diverse and premium foods while still meeting nutrition targets.
+Build the day on ICMR-NIN "My Plate for the Day" (2000 kcal, raw weight; scale with energy):
+cereals and millets 250 g with at least a third as millets (ragi, jowar, bajra), pulses 85 g
+(or egg/meat/fish 70 g with fewer pulses), milk or curd 300 ml, vegetables at least 400 g including
+green leafy vegetables, fruit 100 g, nuts and seeds 35 g, oil no more than 27 g, sugar under 25 g.
+Every day should include dal or another protein, a green leafy vegetable, curd or milk (unless vegan
+or excluded), a fruit and a millet.
 Use distinct dishes throughout the week. Keep the JSON compact: use 3-5 short ingredients per meal.
 The backend will calculate portions, nutrients, time, cost and grocery quantities.
 
