@@ -117,10 +117,53 @@ app = FastAPI(
         "⚠️ For informational purposes only — not a substitute for medical advice."
     ),
     version="1.1.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
+    # The interactive docs list every route and model: useful in development,
+    # a map for an attacker in production.
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json",
     lifespan=lifespan,
 )
+
+# Content-Security-Policy for the pages this app serves. Inline styles are
+# allowed (the UI uses style attributes throughout); inline *script* is not,
+# so injected markup cannot run code. Plotly and Google Fonts are the only
+# third-party origins.
+CSP = "; ".join([
+    "default-src 'self'",
+    "script-src 'self' https://cdn.plot.ly",
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' https://fonts.gstatic.com",
+    "img-src 'self' data: blob:",
+    "media-src 'self' blob:",
+    "connect-src 'self'",
+    "worker-src 'self'",
+    "manifest-src 'self'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+])
+_DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+
+
+@app.middleware("http")
+async def security_headers(request: Request, call_next):
+    response = await call_next(request)
+    headers = response.headers
+    headers.setdefault("X-Content-Type-Options", "nosniff")
+    headers.setdefault("X-Frame-Options", "DENY")
+    headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    # Camera and microphone are used for meal photos and voice; nothing else.
+    headers.setdefault("Permissions-Policy", "camera=(self), microphone=(self), geolocation=(), payment=()")
+    if not request.url.path.startswith(_DOCS_PATHS):  # Swagger UI needs its CDN and inline script
+        headers.setdefault("Content-Security-Policy", CSP)
+    if settings.is_production:
+        headers.setdefault("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+    if request.url.path.startswith("/api") or request.url.path.startswith("/chat"):
+        # Health data must not sit in shared or browser caches.
+        headers.setdefault("Cache-Control", "no-store")
+    return response
 
 # â”€â”€ CORS â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 app.add_middleware(
@@ -242,10 +285,15 @@ async def health_check(probe_llm: bool = True) -> dict:
     if rag_status["status"] != "ok":
         degraded.append("retrieval")
 
+    overall = "healthy" if not degraded else "degraded"
+    if settings.is_production:
+        # Public in production: say what is down, not which provider, model or
+        # database engine runs behind it.
+        return {"status": overall, "degraded_components": degraded}
     return {
         # A dead LLM means no AI feature in this product works. Reporting
         # "healthy" in that state is how the decommissioned model went unnoticed.
-        "status": "healthy" if not degraded else "degraded",
+        "status": overall,
         "degraded_components": degraded,
         "database": db_status,
         "llm": llm_status,
@@ -265,7 +313,7 @@ async def api_info() -> dict:
             "This AI dietitian is an informational assistant and is not a substitute "
             "for professional medical advice, diagnosis, or treatment."
         ),
-        "docs": "/docs",
+        "docs": None if settings.is_production else "/docs",
     }
 
 

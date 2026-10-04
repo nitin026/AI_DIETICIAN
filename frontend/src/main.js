@@ -632,6 +632,12 @@ const CHART_STEPS = new Set([0, 3, 7, 8, 9, 11, 12]);
 window.addEventListener('plotly-ready', () => {
   if (CHART_STEPS.has(state.step) && isAuthenticated()) renderCurrentStep();
 });
+// Announced from here rather than an inline onload attribute, which the
+// Content-Security-Policy blocks. If Plotly arrived first, charts drew already.
+if (typeof window.Plotly === 'undefined') {
+  document.getElementById('plotlyScript')?.addEventListener('load',
+    () => window.dispatchEvent(new Event('plotly-ready')), { once: true });
+}
 
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('sw.js').catch((err) => console.warn('Service worker not registered:', err));

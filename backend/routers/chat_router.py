@@ -495,6 +495,10 @@ def _red_flag_reply(request: ChatRequest, user_id: str) -> ChatResponse | None:
     if flag is None:
         return None
     logger.warning("Red flag '{}' in chat for user {}", flag.category, user_id)
+    from backend.services import audit_service
+
+    audit_service.record("safety.red_flag", actor_id=user_id, subject_user_id=user_id,
+                         detail={"category": flag.category, "severity": flag.severity, "source": "chat"})
     storage.append("chat_messages", {"user_id": user_id, "role": "user", "content": request.message})
     saved = storage.append(
         "chat_messages", {"user_id": user_id, "role": "assistant", "content": flag.message}

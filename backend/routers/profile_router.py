@@ -81,4 +81,12 @@ async def put_profile(update: ProfileUpdate, user_id: str = Depends(current_user
         for field, key in observation_service.PROFILE_LAB_KEYS.items():
             measured[key] = getattr(hp.labs, field)
     observation_service.record_if_changed(user_id, measured, "profile")
-    return _payload(user_id)
+    payload = _payload(user_id)
+    gate = (payload.get("nutrients") or {}).get("safety") or {}
+    if gate.get("action", "allow") != "allow":
+        from backend.services import audit_service
+
+        audit_service.record("safety.profile_gate", actor_id=user_id, subject_user_id=user_id,
+                             detail={"action": gate["action"],
+                                     "codes": [f["code"] for f in gate.get("findings", [])]})
+    return payload

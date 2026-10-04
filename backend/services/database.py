@@ -284,4 +284,7 @@ def healthcheck() -> dict[str, Any]:
             conn.execute(text("SELECT 1"))
         return {"database": "ok", "backend": _url.get_backend_name()}
     except Exception as exc:  # noqa: BLE001
-        return {"database": "error", "backend": _url.get_backend_name(), "detail": str(exc)}
+        # The raw error can carry the host, user and database name; it goes to
+        # the log, and /health says only that the database is unreachable.
+        logger.error("Database health check failed: {}", exc)
+        return {"database": "error", "backend": _url.get_backend_name(), "detail": type(exc).__name__}

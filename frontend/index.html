@@ -20,8 +20,7 @@
   <!-- Plotly is ~3.5 MB. It used to load render-blocking in <head>, so on 2G/3G
        nothing appeared for seconds. It now loads in the background and chart
        pages redraw when it arrives (see 'plotly-ready' in main.js). -->
-  <script async src="https://cdn.plot.ly/plotly-2.27.0.min.js"
-          onload="window.dispatchEvent(new Event('plotly-ready'))"></script>
+  <script async id="plotlyScript" src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
 </head>
 <body>
 
