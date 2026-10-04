@@ -122,14 +122,17 @@ export function renderMetabolicLab(root) {
           </div>
 
           <div style="padding:0.85rem;background:var(--bg-subtle);border-radius:var(--radius-sm);border:1px solid var(--border-subtle);font-size:0.82rem;line-height:1.45;color:var(--text-secondary);">
-            <strong>Evidence Basis:</strong> Eating vegetables/fiber first slows gastric emptying via GLP-1 secretion. Consuming protein/fats next triggers CCK, reducing subsequent carbohydrate glycemic absorption rate by 30–38% (Shukla et al., <em>Diabetes Care</em>; ICMR 2024).
+            <strong>Evidence Basis:</strong> Eating vegetables/fiber first slows gastric emptying via GLP-1 secretion. Eating protein next slows carbohydrate absorption further. In Shukla et al. (<em>Diabetes Care</em> 2015; 11 adults with type 2 diabetes) post-meal glucose peaks were about 30–40% lower when carbohydrate came last; individual responses vary.
           </div>
         </div>
       </div>
 
       <!-- 180-Minute Plotly Glucose Chart -->
       <div class="section-card" style="padding:1.5rem;margin-bottom:1.5rem;">
-        <h3 style="font-size:1.1rem;margin:0 0 1rem 0;">📊 180-Minute Continuous Glucose Response (mg/dL)</h3>
+        <h3 style="font-size:1.1rem;margin:0 0 0.25rem 0;">📊 Illustrative glucose curve (simulation)</h3>
+        <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 1rem;">
+          A model of how eating order can change a typical post-meal curve. It is not your glucose data,
+          and no device is connected.</p>
         <div id="glucosePlotContainer" style="height:360px;width:100%;"></div>
       </div>
 
@@ -331,7 +334,10 @@ export function renderMetabolicLab(root) {
       }
       wrapper.querySelector('#gutPlantCount').textContent = resp.unique_plants_count;
       wrapper.querySelector('#gutProgressBar').style.width = `${resp.diversity_percentage}%`;
-      wrapper.querySelector('#gutBadgeSlot').innerHTML = `<span class="badge ${resp.badge_class}">${escapeHtml(resp.status_label)}</span>`;
+      // Only known class names reach the class attribute.
+      const badge = ['badge-success', 'badge-warning', 'badge-danger', 'badge-info'].includes(resp.badge_class)
+        ? resp.badge_class : 'badge-info';
+      wrapper.querySelector('#gutBadgeSlot').innerHTML = `<span class="badge ${badge}">${escapeHtml(resp.status_label)}</span>`;
 
       const catBox = wrapper.querySelector('#gutCategoriesContainer');
       catBox.innerHTML = Object.entries(resp.category_breakdown || {}).map(([cat, plants]) => `

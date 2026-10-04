@@ -128,7 +128,9 @@ function reportFailure(endpoint, err, { timeout, silent, retry, verb = 'Request'
     message = `You appear to be offline. ${verb} for ${label} could not be sent.`;
     detail = endpoint;
   } else if (isNetwork) {
-    message = `Could not reach the backend at ${BASE_URL}. Is it running? (uvicorn backend.main:app --port 8000)`;
+    // Users are not operators: no hostnames or start-up commands here.
+    message = 'We could not reach the server. Please check your connection and try again.';
+    console.error(`[api] backend unreachable at ${BASE_URL}`);
     detail = endpoint;
   } else if (err.status === 409 && safetyMessage(err.detail)) {
     // The safety gate declined to produce a plan (e.g. weight loss under 18,

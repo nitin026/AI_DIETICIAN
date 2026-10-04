@@ -96,6 +96,9 @@ class UserResponse(BaseModel):
     name: str
     onboarding_completed: bool
     created_at: Optional[datetime] = None
+    #: "patient" or "clinician". The frontend shows clinic tools only to
+    #: clinicians; the server enforces it regardless (deps.require_clinician).
+    role: str = "patient"
 
 
 class AuthResponse(BaseModel):
@@ -165,6 +168,7 @@ async def signup(
             email=new_user.email,
             name=new_user.name,
             onboarding_completed=new_user.onboarding_completed,
+            role=new_user.role or "patient",
             created_at=new_user.created_at,
         ),
     )
@@ -228,6 +232,7 @@ async def login(
             email=user.email,
             name=user.name,
             onboarding_completed=user.onboarding_completed,
+            role=user.role or "patient",
             created_at=user.created_at,
         ),
     )
@@ -241,6 +246,7 @@ async def get_current_user_profile(user: User = Depends(get_current_user)) -> Us
         email=user.email,
         name=user.name,
         onboarding_completed=user.onboarding_completed,
+        role=user.role or "patient",
         created_at=user.created_at,
     )
 
@@ -257,6 +263,7 @@ async def complete_onboarding(user: User = Depends(get_current_user), db: Sessio
         email=user.email,
         name=user.name,
         onboarding_completed=user.onboarding_completed,
+        role=user.role or "patient",
         created_at=user.created_at,
     )
 

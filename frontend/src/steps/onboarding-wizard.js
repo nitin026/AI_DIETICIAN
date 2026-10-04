@@ -110,7 +110,7 @@ export function renderOnboarding(root, onComplete) {
 
         <div class="form-group" style="margin-bottom:1.25rem;">
           <label for="onboardAge" style="display:block;margin-bottom:0.35rem;font-weight:600;">Age (years)</label>
-          <input type="number" id="onboardAge" class="form-control" value="${formData.age}" min="10" max="110" required
+          <input type="number" id="onboardAge" class="form-control" value="${escapeHtml(String(formData.age ?? ''))}" min="10" max="110" required
                  style="width:100%;padding:0.75rem;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-input);color:var(--text-primary);" />
           <small class="text-muted" style="font-size:0.8rem;">Used to determine ICMR-NIN metabolic baselines.</small>
         </div>
@@ -145,13 +145,13 @@ export function renderOnboarding(root, onComplete) {
             <label for="onboardHeight" style="font-weight:600;">Height (cm)</label>
             <span id="onboardHeightFt" style="color:var(--primary);font-weight:600;font-size:0.9rem;">${feetInches}</span>
           </div>
-          <input type="number" id="onboardHeight" class="form-control" value="${formData.height_cm}" min="60" max="250" required
+          <input type="number" id="onboardHeight" class="form-control" value="${escapeHtml(String(formData.height_cm ?? ''))}" min="60" max="250" required
                  style="width:100%;padding:0.75rem;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-input);color:var(--text-primary);" />
         </div>
 
         <div class="form-group" style="margin-bottom:1.5rem;">
           <label for="onboardWeight" style="display:block;margin-bottom:0.35rem;font-weight:600;">Weight (kg)</label>
-          <input type="number" id="onboardWeight" class="form-control" value="${formData.weight_kg}" min="20" max="250" step="0.5" required
+          <input type="number" id="onboardWeight" class="form-control" value="${escapeHtml(String(formData.weight_kg ?? ''))}" min="20" max="250" step="0.5" required
                  style="width:100%;padding:0.75rem;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-input);color:var(--text-primary);" />
         </div>
 
@@ -242,14 +242,14 @@ export function renderOnboarding(root, onComplete) {
         <div class="form-group" style="margin-bottom:1.25rem;">
           <label for="onboardAllergies" style="display:block;margin-bottom:0.35rem;font-weight:600;">Allergies / Intolerances (Optional)</label>
           <input type="text" id="onboardAllergies" class="form-control" placeholder="e.g. peanuts, dairy, gluten (comma separated)"
-                 value="${formData.allergies.join(', ')}"
+                 value="${escapeHtml(formData.allergies.join(', '))}"
                  style="width:100%;padding:0.75rem;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-input);color:var(--text-primary);" />
         </div>
 
         <div class="form-group" style="margin-bottom:1rem;">
           <label for="onboardDiseases" style="display:block;margin-bottom:0.35rem;font-weight:600;">Health Restrictions / Conditions (Optional)</label>
           <input type="text" id="onboardDiseases" class="form-control" placeholder="e.g. type-2 diabetes, hypertension, PCOS (comma separated)"
-                 value="${formData.diseases.join(', ')}"
+                 value="${escapeHtml(formData.diseases.join(', '))}"
                  style="width:100%;padding:0.75rem;border-radius:var(--radius-sm);border:1px solid var(--border-subtle);background:var(--bg-input);color:var(--text-primary);" />
         </div>
       `;

@@ -5,7 +5,7 @@ import { goToStep, renderWizardStepper } from '../main.js';
 import { t, getUILanguage } from '../i18n.js';
 import {
   showSkeleton, emptyState, errorState, busyButton,
-  inr, minutes, sectionHeader, progressBar,
+  inr, minutes, sectionHeader, progressBar, todayIST,
 } from '../ui.js';
 
 const MEAL_SLOTS = [
@@ -235,7 +235,8 @@ export function renderMealPlan(root) {
                 e.currentTarget.parentElement.classList.toggle('open'));
               btn.remove();
             } else {
-              toast(resp?.reason || t('meal.methodUnavailable'), 'warning');
+              // `toast` is an object; calling it threw a TypeError here.
+              toast.warning(resp?.reason || t('meal.methodUnavailable'));
             }
           } finally {
             done();
@@ -324,7 +325,7 @@ export function renderMealPlan(root) {
         ${(slot.key === 'lunch' || slot.key === 'dinner') ? `
           <div style="margin:8px 0;padding:5px 10px;background:rgba(16,185,129,0.08);border-radius:6px;border:1px solid rgba(16,185,129,0.2);font-size:0.775rem;color:#059669;display:flex;align-items:center;gap:6px;">
             <span>🥗</span>
-            <span><strong>Scientific Sequencing:</strong> Eat salad/fiber first → Dal/sabzi protein → Roti/rice carbs last to blunt glucose spike by ~34%.</span>
+            <span><strong>Eating order:</strong> salad or sabzi first, then dal or protein, then roti or rice. In a small study of people with type 2 diabetes this lowered post-meal glucose peaks (Shukla et al., Diabetes Care 2015); your own response may differ.</span>
           </div>
         ` : ''}
 
@@ -370,10 +371,10 @@ export function renderMealPlan(root) {
           ${meal.youtube_url ? `<a class="btn btn-secondary btn-sm" target="_blank" rel="noopener"
               href="${escapeHtml(meal.youtube_url)}">🎥 ${escapeHtml(t('meal.video'))}</a>` : ''}
           <span class="feedback-label">${escapeHtml(t('meal.feedback'))}</span>
-          <button class="icon-btn btn-sm" data-feedback="5"
+          <button class="icon-btn btn-sm" data-feedback="5" data-slot="${slot.key}"
                   data-meal="${escapeHtml(name)}" data-day="${escapeHtml(day.day || '')}"
                   aria-label="Liked it">👍</button>
-          <button class="icon-btn btn-sm" data-feedback="2"
+          <button class="icon-btn btn-sm" data-feedback="2" data-slot="${slot.key}"
                   data-meal="${escapeHtml(name)}" data-day="${escapeHtml(day.day || '')}"
                   aria-label="Did not like it">👎</button>
         </div>
@@ -383,13 +384,18 @@ export function renderMealPlan(root) {
   async function sendFeedback(btn) {
     const restore = busyButton(btn, '');
     try {
-      await postJSON('/feedback', {
+      // `date` and `meal_type` are required by the API; without them every
+      // rating was rejected (422) while the UI said "feedback sent".
+      const saved = await postJSON('/feedback', {
         user_id: state.userId,
+        date: todayIST(),
+        meal_type: btn.dataset.slot || 'lunch',
         meal_name: btn.dataset.meal,
         day: btn.dataset.day,
         rating: Number(btn.dataset.feedback),
         liked: Number(btn.dataset.feedback) >= 4,
       }, { userId: state.userId });
+      if (!saved) return;
       toast.success(t('meal.feedbackSent'));
       // Lock the pair so a rating can't be double-sent by an impatient tap.
       btn.closest('.meal-actions').querySelectorAll('[data-feedback]')

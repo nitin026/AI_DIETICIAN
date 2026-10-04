@@ -31,7 +31,7 @@ export function renderDashboard(root, onNavigate) {
               Welcome back, <span style="color:var(--primary);">${escapeHtml(userName)}</span> 👋
             </h1>
             <p style="margin:0;color:var(--text-secondary);font-size:0.95rem;">
-              Personalized precision nutrition · ICMR-NIN 2024 · Metabolic & Gut Intelligence.
+              Targets from ICMR-NIN Nutrient Requirements 2020 · meals guided by the Dietary Guidelines for Indians 2024.
             </p>
           </div>
           <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
@@ -241,12 +241,11 @@ export function renderDashboard(root, onNavigate) {
           </div>
         </div>
 
-        <!-- METABOLIC INTELLIGENCE & MICROBIOME SECTION (SERIES-A) -->
+        <!-- METABOLIC AND GUT SECTION -->
         <div style="margin-bottom:1.5rem;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;flex-wrap:wrap;gap:0.5rem;">
             <h2 style="font-size:1.15rem;margin:0;display:flex;align-items:center;gap:0.5rem;">
               <span>🧬 Precision Metabolic & Gut Health</span>
-              <span class="badge badge-success" style="font-size:0.75rem;">Series-A Engine</span>
             </h2>
             <button type="button" id="dashExploreMetabolicBtn" class="btn-link" style="font-size:0.85rem;color:var(--primary);font-weight:600;background:none;border:none;cursor:pointer;">
               Explore Full Metabolic Lab →
@@ -294,11 +293,8 @@ export function renderDashboard(root, onNavigate) {
                   <strong style="font-size:0.95rem;color:var(--text-heading);display:flex;align-items:center;gap:6px;">
                     <span>📈</span> Postprandial Glycemic Stability
                   </strong>
-                  <span style="font-size:0.75rem;color:var(--text-muted);">Pharmacokinetic Glucose Simulator</span>
+                  <span style="font-size:0.75rem;color:var(--text-muted);">Eating order: a general tip, not your measured glucose</span>
                 </div>
-                <span class="badge" style="background:rgba(139,92,246,0.15);color:#8b5cf6;border:1px solid rgba(139,92,246,0.3);">
-                  -34% Spike Blunting
-                </span>
               </div>
 
               <div style="margin:0.75rem 0;padding:8px 10px;background:var(--bg-subtle);border-radius:6px;font-size:0.825rem;">
@@ -392,7 +388,7 @@ export function renderDashboard(root, onNavigate) {
             <div>
               <h3 style="margin:0;font-size:1.1rem;">AI Nutrition Coach</h3>
               <p style="margin:0;font-size:0.85rem;color:var(--text-secondary);">
-                Trained on ICMR-NIN 2024 guidelines. Ask any question personalized to your numbers.
+                Answers draw on the ICMR-NIN Dietary Guidelines 2024 and your profile, with sources. It is not a doctor.
               </p>
             </div>
           </div>

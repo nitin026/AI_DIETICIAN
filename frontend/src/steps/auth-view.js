@@ -137,11 +137,7 @@ export function renderAuth(root, onAuthenticated) {
           showError('Authentication failed. Please check your credentials.');
         }
       } catch (err) {
-        let msg = err.detail || err.message || 'Authentication failed. Please try again.';
-        if (typeof msg === 'string' && msg.trim().startsWith('<')) {
-          msg = 'Unable to connect to the backend server. Please make sure the backend is running at http://localhost:8000.';
-        }
-        showError(msg);
+        showError(friendlyAuthError(err));
       } finally {
         submitBtn.disabled = false;
         spinner.style.display = 'none';
@@ -155,4 +151,24 @@ export function renderAuth(root, onAuthenticated) {
   }
 
   render();
+}
+
+
+/**
+ * A sentence a user can act on. The raw response body used to be shown,
+ * e.g. {"detail":"Invalid email or password"}, or a localhost URL.
+ */
+function friendlyAuthError(err) {
+  let detail = err && (err.detail ?? err.message);
+  if (typeof detail === 'string') {
+    try { detail = JSON.parse(detail).detail ?? detail; } catch { /* plain text */ }
+  }
+  if (Array.isArray(detail)) {
+    detail = detail.map((d) => d.msg || '').filter(Boolean).join(' ');
+  }
+  if (err && err.status === 429) return 'Too many attempts. Please wait a few minutes and try again.';
+  if (typeof detail !== 'string' || !detail.trim() || detail.trim().startsWith('<')) {
+    return 'We could not sign you in just now. Please check your connection and try again.';
+  }
+  return detail;
 }

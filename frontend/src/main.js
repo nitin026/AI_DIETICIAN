@@ -60,6 +60,20 @@ const GROUP_LABELS = {
   clinic:   { en: 'Clinic tools',    hi: 'क्लिनिक टूल' },
 };
 
+/**
+ * Clinic tools (reminder console, doctor view with a patient-id box, system
+ * health) were in every patient's sidebar. They are shown to clinicians and
+ * admins only; the server enforces the same rule on the routes.
+ */
+function isClinician() {
+  const role = getCurrentUser()?.role;
+  return role === 'clinician' || role === 'admin';
+}
+
+function visibleSteps() {
+  return STEPS.filter((step) => step.group !== 'clinic' || isClinician());
+}
+
 /* ── Theme ─────────────────────────────────────────────────────────── */
 
 const THEME_KEY = 'aiDietitian.theme';
@@ -130,7 +144,7 @@ function initSidebar() {
   }
 
   let currentGroup = null;
-  for (const step of STEPS) {
+  for (const step of visibleSteps()) {
     if (step.group !== currentGroup) {
       currentGroup = step.group;
       const heading = document.createElement('div');
@@ -226,7 +240,7 @@ function renderCurrentStep() {
     return;
   }
 
-  const stepDef = STEPS.find((s) => s.id === state.step);
+  const stepDef = visibleSteps().find((s) => s.id === state.step);
   if (stepDef && typeof stepDef.render === 'function') {
     try {
       stepDef.render(root);
@@ -294,7 +308,7 @@ async function showDemoPersonaModal() {
       <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px;">
         <div>
           <h3 style="margin:0;font-size:1.25rem;font-weight:700;display:flex;align-items:center;gap:8px;">
-            <span>⚡</span> Series-A Demo Personas
+            <span>⚡</span> Demo personas (fictional patients)
           </h3>
           <p style="margin:4px 0 0;font-size:0.825rem;color:var(--text-muted);">
             Instant 1-click clinical profiles pre-seeded with 14-day adherence, glucose models, lab markers & full meal plans.
@@ -382,8 +396,8 @@ async function showDemoPersonaModal() {
             ${(p.tags || []).map(tag => `<span style="font-size:0.7rem;padding:1px 6px;border-radius:4px;background:var(--bg-card);border:1px solid var(--border-subtle);color:var(--text-muted);">${escapeHtml(tag)}</span>`).join('')}
           </div>
         </div>
-        <button type="button" class="btn btn-primary btn-sm activate-persona-btn" data-key="${p.key}" style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;">
-          <span>⚡</span> Activate ${p.name.split(' ')[0]}
+        <button type="button" class="btn btn-primary btn-sm activate-persona-btn" data-key="${escapeHtml(p.key)}" style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;">
+          <span>⚡</span> Activate ${escapeHtml(p.name.split(' ')[0])}
         </button>
       `;
 

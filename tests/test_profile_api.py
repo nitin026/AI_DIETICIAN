@@ -40,3 +40,9 @@ def test_an_implausible_profile_is_rejected(auth_user):
 
 def test_profile_requires_a_login():
     assert TestClient(app).get("/api/profile").status_code == 401
+
+
+def test_me_reports_the_role_so_clinic_tools_can_be_hidden(auth_user):
+    client = TestClient(app)
+    _, headers = auth_user(client)
+    assert client.get("/api/auth/me", headers=headers).json()["role"] == "patient"

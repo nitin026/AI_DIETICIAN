@@ -166,7 +166,7 @@ const STRINGS = {
     'prefs.analyse': 'Save & Analyse Nutrients',
 
 
-    'common.offline': 'You are offline. Your answers are saved and will send when you reconnect.',
+    'common.offline': 'You are offline. Anything you submit now will not be sent; please try again when you are back online.',
     'common.skipToContent': 'Skip to main content',
     'profile.reading': 'Reading your report…',
 
@@ -245,7 +245,7 @@ const STRINGS = {
     // ── Shared states ──────────────────────────────────────────────
     'error.generic': 'Something went wrong',
     'error.offline': 'Cannot reach the server',
-    'error.offlineHint': 'Check your internet connection and try again. Your data is saved on this device.',
+    'error.offlineHint': 'Check your internet connection and try again.',
     'common.done': 'Done',
     'common.cancel': 'Cancel',
     'common.close': 'Close',
@@ -463,7 +463,7 @@ const STRINGS = {
     'prefs.analyse': 'सेव करें और पोषण देखें',
 
 
-    'common.offline': 'आप ऑफ़लाइन हैं। आपके जवाब सुरक्षित हैं और कनेक्शन आने पर भेज दिए जाएंगे।',
+    'common.offline': 'आप ऑफ़लाइन हैं। अभी भेजा गया कुछ भी नहीं जाएगा; इंटरनेट वापस आने पर दोबारा कोशिश करें।',
     'common.skipToContent': 'मुख्य सामग्री पर जाएँ',
     'profile.reading': 'आपकी रिपोर्ट पढ़ी जा रही है…',
 
@@ -542,7 +542,7 @@ const STRINGS = {
     // ── Shared states ──────────────────────────────────────────────
     'error.generic': 'कुछ गड़बड़ हो गई',
     'error.offline': 'सर्वर से संपर्क नहीं हो पा रहा',
-    'error.offlineHint': 'अपना इंटरनेट कनेक्शन जाँचें और दोबारा कोशिश करें। आपका डेटा इसी डिवाइस पर सुरक्षित है।',
+    'error.offlineHint': 'अपना इंटरनेट कनेक्शन जाँचें और दोबारा कोशिश करें।',
     'common.done': 'हो गया',
     'common.cancel': 'रद्द करें',
     'common.close': 'बंद करें',

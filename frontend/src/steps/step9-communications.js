@@ -244,12 +244,17 @@ export function renderCommunications(root) {
         title: root.querySelector('#rem-title').value,
         schedule: root.querySelector('#rem-schedule').value,
         channel: root.querySelector('#rem-channel').value,
-        patient_name: root.querySelector('#rem-patient-name').value,
-        phone: root.querySelector('#rem-phone').value,
-        meal_type: root.querySelector('#rem-meal-type').value,
-        meal_name: root.querySelector('#rem-meal-name').value
+        // Top-level phone/patient_name were dropped by the API (it has no such
+        // fields), so reminders never had a number. They belong in metadata.
+        metadata: {
+          patient_name: root.querySelector('#rem-patient-name').value,
+          phone: root.querySelector('#rem-phone').value,
+          meal_type: root.querySelector('#rem-meal-type').value,
+          meal_name: root.querySelector('#rem-meal-name').value,
+        },
       };
-      await postJSON('/reminders', payload);
+      const saved = await postJSON('/reminders', payload);
+      if (!saved) return;
       msgEl.innerHTML = '<div class="alert alert-success">✅ Reminder saved!</div>';
       loadActiveCount();
     } catch (err) {
@@ -329,8 +334,9 @@ export function renderCommunications(root) {
         recipient: root.querySelector('#send-recipient').value,
         content: root.querySelector('#send-content').value
       };
-      await postJSON('/api/communications/send-reminder', payload);
-      msgEl.innerHTML = '<div class="alert alert-success">✅ Sent!</div>';
+      const sent = await postJSON('/api/communications/send-reminder', payload);
+      if (!sent) return;
+      msgEl.innerHTML = `<div class="alert alert-success">✅ Queued (${escapeHtml(sent.provider || 'provider')}).</div>`;
       loadKPI();
       loadTimeline();
     } catch (err) {
@@ -350,9 +356,11 @@ export function renderCommunications(root) {
         user_id: getUserId(),
         channel: root.querySelector('#reply-channel').value,
         sender: root.querySelector('#reply-sender').value,
-        reply: root.querySelector('#reply-text').value
+        // The API field is `content`; `reply` was rejected with a 422 every time.
+        content: root.querySelector('#reply-text').value
       };
       const data = await postJSON('/api/communications/inbound-reply', payload);
+      if (!data) return;
       resEl.innerHTML = `
         <p>
           <strong>Intent:</strong> <span class="badge badge-info">${escapeHtml(data.intent || '—')}</span>
