@@ -36,9 +36,21 @@ import { toast } from './toast.js';
 
 const LANG_STORAGE_KEY = 'aiDietitian.voiceLang';
 
+// The coach answers in all of these (backend/services/language_service.py
+// detects the script and the model replies in the same language). Browser
+// speech recognition support varies by language and device; where a locale
+// is not supported the mic says so and typing still works.
 export const VOICE_LANGUAGES = [
   { code: 'en-IN', label: 'English (India)', short: 'EN', native: 'English' },
   { code: 'hi-IN', label: 'हिंदी (Hindi)', short: 'हि', native: 'हिंदी' },
+  { code: 'mr-IN', label: 'मराठी (Marathi)', short: 'म', native: 'मराठी' },
+  { code: 'bn-IN', label: 'বাংলা (Bengali)', short: 'বা', native: 'বাংলা' },
+  { code: 'ta-IN', label: 'தமிழ் (Tamil)', short: 'த', native: 'தமிழ்' },
+  { code: 'te-IN', label: 'తెలుగు (Telugu)', short: 'తె', native: 'తెలుగు' },
+  { code: 'gu-IN', label: 'ગુજરાતી (Gujarati)', short: 'ગુ', native: 'ગુજરાતી' },
+  { code: 'kn-IN', label: 'ಕನ್ನಡ (Kannada)', short: 'ಕ', native: 'ಕನ್ನಡ' },
+  { code: 'ml-IN', label: 'മലയാളം (Malayalam)', short: 'മ', native: 'മലയാളം' },
+  { code: 'pa-IN', label: 'ਪੰਜਾਬੀ (Punjabi)', short: 'ਪੰ', native: 'ਪੰਜਾਬੀ' },
 ];
 
 export function getVoiceLanguage() {
@@ -58,7 +70,7 @@ export function setVoiceLanguage(code) {
 
 /** Map a dictation locale onto the backend's language hint. */
 function backendLanguageHint(code) {
-  return code.startsWith('hi') ? 'hi' : 'en';
+  return (code || 'en').split('-')[0];
 }
 
 /* ── Spoken-list normalisation ───────────────────────────────────────────

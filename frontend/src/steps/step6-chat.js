@@ -24,7 +24,7 @@ import { emptyState, errorState } from '../ui.js';
 import { t } from '../i18n.js';
 import {
   detectVoiceSupport, explainMicError, getVoiceLanguage, setVoiceLanguage,
-  speak, stopSpeaking, warmUpVoices,
+  speak, stopSpeaking, warmUpVoices, VOICE_LANGUAGES,
 } from '../voice-input.js';
 
 const QUICK_PROMPTS = {
@@ -64,12 +64,11 @@ export function renderChat(root) {
       <div class="chat-toolbar">
         <div class="chat-toolbar-group">
           <span class="toolbar-label">🌐 ${escapeHtml(t('chat.language'))}</span>
-          <div class="seg-control" id="chatLangControl" role="radiogroup" aria-label="Conversation language">
-            <button type="button" role="radio" class="seg-btn${!isHindi ? ' active' : ''}"
-                    data-code="en-IN" aria-checked="${!isHindi}">English</button>
-            <button type="button" role="radio" class="seg-btn${isHindi ? ' active' : ''}"
-                    data-code="hi-IN" aria-checked="${isHindi}">हिंदी</button>
-          </div>
+          <!-- All major Indian languages: the coach replies in the language of
+               the question. The interface itself is in English or Hindi. -->
+          <select id="chatLangSelect" class="form-select form-select-sm" aria-label="Conversation language">
+            ${VOICE_LANGUAGES.map((l) => `<option value="${l.code}" ${l.code === getVoiceLanguage() ? 'selected' : ''}>${escapeHtml(l.native)}</option>`).join('')}
+          </select>
         </div>
 
         <div class="chat-toolbar-group">
@@ -141,7 +140,7 @@ export function renderChat(root) {
   const ttsToggle = document.getElementById('ttsToggle');
   const handsFreeToggle = document.getElementById('handsFreeToggle');
   const statusBar = document.getElementById('voiceStatusBar');
-  const langControl = document.getElementById('chatLangControl');
+  const langControl = document.getElementById('chatLangSelect');
 
   let attachedFile = null;
   let handsFree = false;
@@ -161,15 +160,8 @@ export function renderChat(root) {
 
   /* ── Language ────────────────────────────────────────────────────── */
 
-  langControl.addEventListener('click', (e) => {
-    const btn = e.target.closest('.seg-btn');
-    if (!btn) return;
-    setVoiceLanguage(btn.dataset.code);
-    langControl.querySelectorAll('.seg-btn').forEach((b) => {
-      const on = b === btn;
-      b.classList.toggle('active', on);
-      b.setAttribute('aria-checked', String(on));
-    });
+  langControl.addEventListener('change', (e) => {
+    setVoiceLanguage(e.target.value);
     // Re-render so the quick prompts and placeholder follow the language.
     root.innerHTML = '';
     renderChat(root);
@@ -178,7 +170,7 @@ export function renderChat(root) {
   /** BCP-47 tag for the current conversation. */
   const currentLocale = () => getVoiceLanguage();
   /** Short code the backend expects in `preferred_language`. */
-  const currentLangCode = () => (currentLocale().startsWith('hi') ? 'hi' : 'en');
+  const currentLangCode = () => currentLocale().split('-')[0];
 
   /* ── Text to speech ──────────────────────────────────────────────── */
 
@@ -197,9 +189,8 @@ export function renderChat(root) {
     // Speak in the language the reply was actually written in. A Hindi answer
     // read by an English voice is unintelligible, which is exactly what the
     // previous version did.
-    const locale = replyLang === 'hi' ? 'hi-IN'
-      : replyLang === 'en' ? 'en-IN'
-      : currentLocale();
+    const known = VOICE_LANGUAGES.find((l) => l.code.startsWith(`${replyLang}-`));
+    const locale = replyLang === 'hinglish' ? 'hi-IN' : (known ? known.code : currentLocale());
     setStatus(t('chat.speaking'), 'speaking');
     speak(text, {
       lang: locale,
