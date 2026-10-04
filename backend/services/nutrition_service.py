@@ -39,6 +39,7 @@ from typing import Any
 
 from backend.models.request_models import HealthProfile, PreferenceProfile
 from backend.services import anthropometry, drug_nutrient, safety_gate
+from backend.services.food_ontology import nutrition_diet
 from backend.services.conditions import (
     CAD, CKD, DIABETES, DYSLIPIDAEMIA, HIGH_TG, HYPERTHYROID, INSULIN_RESISTANCE, NAFLD,
     OBESITY, OVERWEIGHT, PCOS, PREDIABETES, UNDERWEIGHT, parse_conditions,
@@ -320,8 +321,8 @@ def compute_baseline_nutrients(
     # -- 4. Protein ------------------------------------------------------------
     diet_type = "vegetarian"
     if preferences is not None:
-        diet_type = str(getattr(preferences.dietary_preference, "value",
-                                preferences.dietary_preference))
+        diet_type = nutrition_diet(str(getattr(preferences.dietary_preference, "value",
+                                               preferences.dietary_preference)))
     protein_weight = _protein_reference_weight(profile, bmi)
     protein_restricted = False
 

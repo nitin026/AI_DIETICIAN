@@ -6,6 +6,7 @@ module as the single place to refresh prices from a market feed or database.
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 import os
 import re
 import time
@@ -406,23 +407,38 @@ def _active_catalog() -> tuple[FoodPrice, ...]:
     return overrides + base
 
 
-def _is_diet_compatible(food: FoodPrice, dietary_preference: str) -> bool:
-    name = food.name
-    if dietary_preference in {"vegetarian", "vegan"} and name in {"egg", "chicken", "fish"}:
+@lru_cache(maxsize=16)
+def _diet_rules(dietary_preference: str):
+    from backend.services.food_ontology import build_exclusions
+
+    return build_exclusions(diet=dietary_preference)
+
+
+def _is_diet_compatible(food: FoodPrice, dietary_preference: str, exclusions=None) -> bool:
+    """
+    Whether `food` may substitute for something in this user's plan.
+
+    This used to know four foods and two diets, so a vegan could be switched
+    from curd to buttermilk and a peanut-allergic user from almond to peanut.
+    It now asks the same ontology the meal planner's gate uses.
+    """
+    if _diet_rules(dietary_preference).first_violation(food.name, food.aliases):
         return False
-    if dietary_preference == "vegan" and name in {"curd", "milk", "paneer", "ghee"}:
+    if exclusions is not None and exclusions.first_violation(food.name, food.aliases):
         return False
     return True
 
 
-def _candidate_substitutes(food: FoodPrice, budget: str, dietary_preference: str) -> Iterable[FoodPrice]:
+def _candidate_substitutes(
+    food: FoodPrice, budget: str, dietary_preference: str, exclusions=None
+) -> Iterable[FoodPrice]:
     allowed_tiers = BUDGET_TIERS.get(budget, BUDGET_TIERS["medium"])
     for candidate in _active_catalog():
         if candidate.name == food.name:
             continue
         if candidate.tier not in allowed_tiers:
             continue
-        if not _is_diet_compatible(candidate, dietary_preference):
+        if not _is_diet_compatible(candidate, dietary_preference, exclusions):
             continue
         same_category = candidate.category == food.category
         protein_swap = food.category == "Protein" and candidate.category == "Protein"
@@ -435,7 +451,15 @@ def find_budget_substitute(
     ingredient: str,
     budget: str,
     dietary_preference: str = "vegetarian",
+    exclusions=None,
 ) -> str:
+    """
+    A cheaper stand-in for `ingredient`, never one this user must avoid.
+
+    `exclusions` is the user's ExclusionSet (allergies, dislikes, diet,
+    fasting). Without it the cheapest nut was chosen, which put peanut into a
+    peanut-allergic user's plan.
+    """
     food = find_food(ingredient)
     if not food:
         return ingredient
@@ -444,7 +468,7 @@ def find_budget_substitute(
     ):
         return ingredient
 
-    candidates = list(_candidate_substitutes(food, budget, dietary_preference))
+    candidates = list(_candidate_substitutes(food, budget, dietary_preference, exclusions))
     if not candidates:
         return ingredient
 
@@ -463,8 +487,9 @@ def normalize_ingredient_for_budget(
     ingredient: str,
     budget: str,
     dietary_preference: str = "vegetarian",
+    exclusions=None,
 ) -> str:
-    return find_budget_substitute(ingredient, budget, dietary_preference)
+    return find_budget_substitute(ingredient, budget, dietary_preference, exclusions)
 
 
 def estimate_ingredient_cost(

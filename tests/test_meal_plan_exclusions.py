@@ -165,7 +165,7 @@ def test_enforce_exclusions_strips_a_violating_meal():
     agent._enforce_exclusions([day], prefs)
 
     assert day["breakfast"]["unavailable"] is True
-    assert "peanuts" in day["breakfast"]["unavailable_reason"]
+    assert "peanut" in day["breakfast"]["unavailable_reason"]
     assert not day["lunch"].get("unavailable"), "a safe meal must be left alone"
 
 

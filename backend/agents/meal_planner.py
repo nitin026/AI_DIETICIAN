@@ -26,7 +26,9 @@ from backend.services.food_price_service import (
     food_price_context,
     normalize_ingredient_for_budget,
 )
+from backend.services.conditions import parse_conditions
 from backend.services.food_composition import estimate_meal_nutrition
+from backend.services.food_ontology import ExclusionSet, build_exclusions
 from backend.services.youtube_service import get_recipe_url
 from backend.services.quality_control_service import critique_meal_plan
 from backend.prompts.critic_prompts import build_meal_plan_regeneration_prompt
@@ -134,7 +136,9 @@ class MealPlannerAgent:
                         f"LLM day generation failed for {day_name} ({exc}); using deterministic fallback."
                     )
                     if fallback_week is None:
-                        fallback_week = self._fallback_week(daily_targets, preference_profile)
+                        fallback_week = self._fallback_week(
+                            daily_targets, preference_profile, health_profile
+                        )
                     day_plan = next(d for d in fallback_week if d["day"] == day_name)
                     day_plan["source"] = "template"
                     # Recorded so the response can say *why* personalisation did
@@ -175,7 +179,7 @@ class MealPlannerAgent:
         # the fallback branch returning unvalidated days; a gate here means no
         # future branch can reintroduce that class of bug, because nothing leaves
         # this method without passing it.
-        self._enforce_exclusions(generated_days, preference_profile)
+        self._enforce_exclusions(generated_days, preference_profile, health_profile)
 
         # ── Post-processing ────────────────────────────────────────────────
         # Recipe lookups for all 35 meals go out in one gather instead of seven
@@ -288,7 +292,12 @@ class MealPlannerAgent:
             return "the AI provider could not be reached"
         return "the AI planner returned an unusable response"
 
-    def _enforce_exclusions(self, days: list[dict], preferences: PreferenceProfile) -> None:
+    def _enforce_exclusions(
+        self,
+        days: list[dict],
+        preferences: PreferenceProfile,
+        health_profile: HealthProfile | None = None,
+    ) -> None:
         """
         Replace any meal containing an excluded term with an empty slot.
 
@@ -297,10 +306,8 @@ class MealPlannerAgent:
         the same unvalidated fallback, whereas an empty slot is both safe and
         visible to the user.
         """
-        terms = self.exclusion_terms(preferences)
-        if not terms:
-            return
         for day_plan in days:
+            terms = self.exclusion_terms(preferences, health_profile, day_plan.get("day"))
             for meal_key in MEAL_KEYS:
                 meal = day_plan.get(meal_key)
                 if not isinstance(meal, dict) or meal.get("unavailable"):
@@ -335,7 +342,12 @@ class MealPlannerAgent:
                 else:
                     seen[name] = day_plan["day"]
 
-    def _fallback_week(self, daily_targets: dict, preferences: PreferenceProfile) -> list[dict]:
+    def _fallback_week(
+        self,
+        daily_targets: dict,
+        preferences: PreferenceProfile,
+        health_profile: HealthProfile | None = None,
+    ) -> list[dict]:
         """
         Build a template week when the hosted LLM is rate-limited or unavailable.
 
@@ -456,7 +468,6 @@ class MealPlannerAgent:
             snacks_morning.append(("Fruit with curd", ["seasonal fruit", "curd"]))
             snacks_evening.append(("Buttermilk with sprouts chaat", ["buttermilk", "sprouts", "lemon"]))
 
-        terms = self.exclusion_terms(preferences)
         pools = {
             "breakfast": breakfasts,
             "mid_morning_snack": snacks_morning,
@@ -464,20 +475,47 @@ class MealPlannerAgent:
             "evening_snack": snacks_evening,
             "dinner": dinners,
         }
+        # Vrat days put the fasting staples first; every other dish fails the
+        # fasting screen on those days, so without these the slots would empty.
+        vrat_pools = {
+            "breakfast": [
+                ("Sabudana khichdi", ["sabudana", "peanut", "potato", "ghee", "sendha namak", "cumin"]),
+                ("Rajgira porridge with fruit", ["rajgira", "milk", "seasonal fruit"]),
+                ("Makhana and fruit bowl", ["makhana", "seasonal fruit", "curd"]),
+            ],
+            "mid_morning_snack": [("Seasonal fruit bowl", ["seasonal fruit"]),
+                                  ("Roasted makhana", ["makhana", "ghee", "sendha namak"])],
+            "lunch": [
+                ("Kuttu ki roti with aloo sabzi", ["kuttu", "potato", "curd", "ghee", "sendha namak", "cumin"]),
+                ("Samak rice with lauki curry", ["samak rice", "lauki", "curd", "ghee", "sendha namak"]),
+                ("Singhara roti with arbi sabzi", ["singhara atta", "arbi", "ghee", "sendha namak"]),
+            ],
+            "evening_snack": [("Fruit with curd", ["seasonal fruit", "curd"]),
+                              ("Roasted peanuts", ["peanut", "sendha namak"])],
+            "dinner": [
+                ("Rajgira paratha with curd", ["rajgira", "potato", "curd", "ghee", "sendha namak"]),
+                ("Sweet potato chaat with curd", ["sweet potato", "curd", "lemon", "sendha namak"]),
+                ("Samak rice khichdi", ["samak rice", "peanut", "potato", "ghee", "sendha namak"]),
+            ],
+        }
 
         used: set[str] = set()
         week: list[dict] = []
         for day_name in DAYS:
+            terms = self.exclusion_terms(preferences, health_profile, day_name)
+            fasting = preferences.fasting_on(day_name) in ("navratri", "ekadashi", "weekly_vrat")
             chosen: dict[str, tuple[str, list[str]] | None] = {
-                meal_key: self._pick_safe_dish(pool, terms, used)
+                meal_key: self._pick_safe_dish(
+                    (vrat_pools[meal_key] + pool) if fasting else pool, terms, used
+                )
                 for meal_key, pool in pools.items()
             }
-            week.append(self._fallback_day(day_name, chosen, daily_targets, preferences))
+            week.append(self._fallback_day(day_name, chosen, daily_targets, preferences, terms))
         return week
 
     @staticmethod
     def _pick_safe_dish(
-        pool: list[tuple[str, list[str]]], terms: list[str], used: set[str]
+        pool: list[tuple[str, list[str]]], terms, used: set[str]
     ) -> tuple[str, list[str]] | None:
         """
         First dish in `pool` that is safe for this user and not already used.
@@ -504,13 +542,15 @@ class MealPlannerAgent:
         meals: dict[str, tuple[str, list[str]] | None],
         daily_targets: dict,
         preferences: PreferenceProfile,
+        terms: ExclusionSet | None = None,
     ) -> dict:
         # Energy is the only target this needs: the macros now follow from the
         # food (see _nutrition_fields), so the protein / carb / fat / fibre
         # locals that used to be split by `share` have no reader left.
         calories = float(daily_targets.get("calories") or 1800)
         shares = MEAL_ENERGY_SHARES
-        terms = self.exclusion_terms(preferences)
+        if terms is None:
+            terms = self.exclusion_terms(preferences, day=day_name)
         day: dict = {"day": day_name}
         for meal_key, share in shares.items():
             chosen = meals.get(meal_key)
@@ -525,7 +565,7 @@ class MealPlannerAgent:
 
             name, ingredients = chosen
             name, normalized_ingredients, substitutions = self._apply_budget(
-                name, ingredients, preferences
+                name, ingredients, preferences, terms
             )
             # Budget substitution can introduce an ingredient the dish name never
             # mentioned, so re-screen after normalising rather than before.
@@ -557,7 +597,7 @@ class MealPlannerAgent:
 
     @staticmethod
     def _apply_budget(
-        name: str, ingredients: list[str], preferences: PreferenceProfile
+        name: str, ingredients: list[str], preferences: PreferenceProfile, exclusions=None
     ) -> tuple[str, list[str], list[dict]]:
         """
         Substitute what the budget cannot carry, and keep the name truthful.
@@ -578,7 +618,9 @@ class MealPlannerAgent:
         substituted: list[str] = []
         substitutions: list[dict] = []
         for item in ingredients:
-            replacement = normalize_ingredient_for_budget(item, budget, diet)
+            # The substitute is screened against this user's exclusions: the
+            # cheapest nut used to be peanut, whatever the user's allergies.
+            replacement = normalize_ingredient_for_budget(item, budget, diet, exclusions)
             substituted.append(replacement)
             if replacement.strip().lower() != item.strip().lower():
                 substitutions.append({
@@ -729,7 +771,10 @@ class MealPlannerAgent:
             
             try:
                 normalized = self._normalize_day(result, day_name, daily_targets, preference_profile)
-                self._validate_constraints(normalized, preference_profile, daily_targets)
+                self._validate_constraints(
+                    normalized, preference_profile, daily_targets,
+                    self.exclusion_terms(preference_profile, health_profile, day_name),
+                )
             except ValueError as exc:
                 if attempt == 2:
                     if best_normalized:
@@ -897,46 +942,61 @@ class MealPlannerAgent:
         return groceries
 
     @staticmethod
-    def exclusion_terms(preferences: PreferenceProfile) -> list[str]:
+    def exclusion_terms(
+        preferences: PreferenceProfile,
+        health_profile: HealthProfile | None = None,
+        day: str | None = None,
+    ) -> ExclusionSet:
         """
-        Every term this user must never be served.
+        Everything this user must never be served on `day`.
 
-        Extracted from `_validate_constraints` so that the deterministic fallback
-        can be screened with exactly the same rules as LLM output. Two copies of
-        this list would eventually disagree, and the copy that drifted would be
-        the one deciding whether an allergic person is served an allergen.
+        One ExclusionSet (services/food_ontology.py) for every path that emits
+        food -- LLM days, template days, budget substitutes, swaps, recipes --
+        so no path can drift. It expands allergies and dislikes into their
+        synonyms, Hindi and regional names and food groups ("gluten" -> atta,
+        maida, suji...), adds the diet's exclusions (Jain, sattvic, halal...),
+        the fasting rules when `day` is a fasting day, and condition rules from
+        the health profile (no added sugar in diabetes, no pickle or papad in
+        hypertension, no gluten in coeliac disease).
         """
-        exclusions = [*preferences.allergies, *preferences.dislikes]
-        preference = preferences.dietary_preference.value
-        if preference in {"vegetarian", "eggetarian", "vegan"}:
-            exclusions.extend(["chicken", "fish", "mutton", "lamb", "pork", "beef", "prawn", "shrimp", "meat"])
-        if preference in {"vegetarian", "vegan"}:
-            exclusions.append("egg")
-        if preference == "vegan":
-            # "buttermilk", "lassi" and "khoa" are dairy that the word-boundary
-            # match misses: \bmilk\b does not fire inside "buttermilk", and
-            # \bbutter\b does not either. Naming them explicitly is the fix —
-            # relaxing the word boundary would make "egg" match "eggplant".
-            exclusions.extend([
-                "milk", "buttermilk", "chaas", "lassi", "curd", "dahi", "yogurt",
-                "paneer", "khoa", "malai", "ghee", "butter", "cheese", "cream", "dairy",
-            ])
-        return [term for term in (item.strip().lower() for item in exclusions) if term]
+        conditions = None
+        if health_profile is not None:
+            labs = getattr(health_profile, "labs", None)
+            conditions = parse_conditions(
+                health_profile.diseases, egfr=getattr(labs, "egfr", None) if labs else None
+            )
+        fasting = preferences.fasting_on(day) if day is not None else None
+        return build_exclusions(
+            allergies=preferences.allergies,
+            dislikes=preferences.dislikes,
+            diet=preferences.dietary_preference.value,
+            fasting=fasting,
+            conditions=conditions,
+        )
 
     @staticmethod
-    def first_violation(name: str, ingredients: list[str], terms: list[str]) -> str | None:
-        """Return the first excluded term appearing in a dish, or None if it is safe."""
-        searchable = " ".join([name or "", *(ingredients or [])]).lower()
-        for term in terms:
-            if re.search(rf"\b{re.escape(term)}\b", searchable):
-                return term
-        return None
+    def first_violation(name: str, ingredients: list[str], terms) -> str | None:
+        """
+        Return the excluded phrase found in a dish, or None if it is safe.
+
+        `terms` is an ExclusionSet; a plain list of words is accepted for old
+        callers and treated as dislikes.
+        """
+        if not isinstance(terms, ExclusionSet):
+            terms = build_exclusions(dislikes=list(terms or []), diet="non_vegetarian")
+        violation = terms.first_violation(name, ingredients)
+        return violation.term if violation else None
 
     def _validate_constraints(
-        self, day_plan: dict, preferences: PreferenceProfile, daily_targets: dict
+        self,
+        day_plan: dict,
+        preferences: PreferenceProfile,
+        daily_targets: dict,
+        terms: ExclusionSet | None = None,
     ) -> None:
         """Reject meals that violate explicit user exclusions before returning them."""
-        terms = self.exclusion_terms(preferences)
+        if terms is None:
+            terms = self.exclusion_terms(preferences, day=day_plan.get("day"))
         for key in MEAL_KEYS:
             violation = self.first_violation(
                 day_plan[key]["name"], day_plan[key]["ingredients"], terms

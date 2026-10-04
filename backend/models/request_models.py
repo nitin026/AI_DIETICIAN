@@ -57,6 +57,19 @@ class DietaryPreference(str, Enum):
     eggetarian = "eggetarian"
     non_vegetarian = "non_vegetarian"
     vegan = "vegan"
+    # Added for Indian practice (services/food_ontology.py has the rules):
+    jain = "jain"                # no meat/fish/egg, onion, garlic, root vegetables, honey
+    sattvic = "sattvic"          # vegetarian, no onion or garlic, mushrooms, alcohol
+    pescatarian = "pescatarian"  # fish and egg, no meat or poultry
+    halal = "halal"              # no pork or alcohol
+
+
+class FastingMode(str, Enum):
+    none = "none"
+    navratri = "navratri"        # no cereals, pulses, onion, garlic, common salt
+    ekadashi = "ekadashi"        # no grains or pulses
+    weekly_vrat = "weekly_vrat"  # e.g. Monday or Thursday vrat
+    ramadan = "ramadan"          # sehri and iftar; no pork or alcohol
 
 
 class CookingSkill(str, Enum):
@@ -187,6 +200,19 @@ class PreferenceProfile(BaseModel):
     budget: BudgetPreference = BudgetPreference.medium
     cooking_skill: CookingSkill = CookingSkill.intermediate
     regional_cuisine: str = Field(default="North Indian", description="e.g. 'South Indian', 'Bengali'")
+    fasting_mode: FastingMode = FastingMode.none
+    #: Days the fasting rules apply to. Empty means every day of the plan
+    #: (Navratri, Ramadan); a weekly vrat names its day, e.g. ["Monday"].
+    fasting_days: List[Literal["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]] = Field(default_factory=list)
+
+    def fasting_on(self, day: str | None) -> str | None:
+        """The fasting mode in force on `day`, or None."""
+        mode = getattr(self.fasting_mode, "value", self.fasting_mode)
+        if mode == "none":
+            return None
+        if self.fasting_days and day is not None and day not in self.fasting_days:
+            return None
+        return mode
 
 
 # â”€â”€ Endpoint request bodies â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€

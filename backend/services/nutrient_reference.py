@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from backend.models.request_models import HealthProfile, PreferenceProfile
+from backend.services.food_ontology import nutrition_diet
 from backend.services.micronutrient_models import (
     MICRONUTRIENT_UNITS,
     REMOVED_NUTRIENTS,
@@ -128,7 +129,9 @@ def build_person_spec(
     if preferences is not None:
         raw = getattr(preferences.dietary_preference, "value",
                       preferences.dietary_preference)
-        diet_type = str(raw)
+        # Jain and sattvic eat like vegetarians and pescatarian and halal like
+        # non-vegetarians, as far as iron, zinc and B12 absorption go.
+        diet_type = nutrition_diet(str(raw))
 
     addictions = profile.addictions
     return PersonSpec(

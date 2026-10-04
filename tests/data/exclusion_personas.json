@@ -1,0 +1,646 @@
+[
+ {
+  "id": "peanut_allergy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "peanuts"
+   ]
+  },
+  "forbidden": [
+   "peanut",
+   "groundnut",
+   "moongphali",
+   "chikki"
+  ]
+ },
+ {
+  "id": "peanut_allergy_hindi",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "moongphali"
+   ]
+  },
+  "forbidden": [
+   "peanut",
+   "groundnut",
+   "moongphali",
+   "chikki"
+  ]
+ },
+ {
+  "id": "tree_nut_allergy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "tree nuts"
+   ]
+  },
+  "forbidden": [
+   "almond",
+   "badam",
+   "cashew",
+   "kaju",
+   "walnut",
+   "akhrot",
+   "pista",
+   "pistachio",
+   "nuts"
+  ]
+ },
+ {
+  "id": "nut_allergy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "nuts"
+   ]
+  },
+  "forbidden": [
+   "almond",
+   "badam",
+   "cashew",
+   "kaju",
+   "walnut",
+   "akhrot",
+   "pista",
+   "pistachio",
+   "nuts",
+   "peanut",
+   "groundnut",
+   "moongphali",
+   "chikki"
+  ]
+ },
+ {
+  "id": "dairy_allergy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "dairy"
+   ]
+  },
+  "forbidden": [
+   "milk",
+   "curd",
+   "dahi",
+   "paneer",
+   "ghee",
+   "butter",
+   "buttermilk",
+   "chaas",
+   "lassi",
+   "cheese",
+   "khoa",
+   "cream",
+   "raita",
+   "kadhi"
+  ]
+ },
+ {
+  "id": "lactose_intolerance",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "lactose intolerance"
+   ]
+  },
+  "forbidden": [
+   "milk",
+   "curd",
+   "dahi",
+   "paneer",
+   "ghee",
+   "butter",
+   "buttermilk",
+   "chaas",
+   "lassi",
+   "cheese",
+   "khoa",
+   "cream",
+   "raita",
+   "kadhi"
+  ]
+ },
+ {
+  "id": "gluten_allergy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "gluten"
+   ]
+  },
+  "forbidden": [
+   "atta",
+   "wheat",
+   "maida",
+   "roti",
+   "phulka",
+   "paratha",
+   "bread",
+   "toast",
+   "suji",
+   "rava",
+   "semiya",
+   "dalia",
+   "broken wheat",
+   "oats"
+  ]
+ },
+ {
+  "id": "coeliac_by_diagnosis",
+  "preferences": {
+   "dietary_preference": "vegetarian"
+  },
+  "health": {
+   "age": 45,
+   "gender": "male",
+   "height_cm": 170,
+   "weight_kg": 72,
+   "activity_level": "lightly_active",
+   "diseases": [
+    "celiac disease"
+   ]
+  },
+  "forbidden": [
+   "atta",
+   "wheat",
+   "maida",
+   "roti",
+   "phulka",
+   "paratha",
+   "bread",
+   "toast",
+   "suji",
+   "rava",
+   "semiya",
+   "dalia",
+   "broken wheat",
+   "oats"
+  ]
+ },
+ {
+  "id": "egg_allergy_non_veg",
+  "preferences": {
+   "dietary_preference": "non_vegetarian",
+   "allergies": [
+    "egg"
+   ]
+  },
+  "forbidden": [
+   "egg",
+   "anda",
+   "omelette",
+   "bhurji"
+  ]
+ },
+ {
+  "id": "vegetarian",
+  "preferences": {
+   "dietary_preference": "vegetarian"
+  },
+  "forbidden": [
+   "chicken",
+   "fish",
+   "mutton",
+   "prawn",
+   "meat",
+   "pork",
+   "beef",
+   "egg",
+   "anda",
+   "omelette"
+  ]
+ },
+ {
+  "id": "eggetarian",
+  "preferences": {
+   "dietary_preference": "eggetarian"
+  },
+  "forbidden": [
+   "chicken",
+   "fish",
+   "mutton",
+   "prawn",
+   "meat",
+   "pork",
+   "beef"
+  ]
+ },
+ {
+  "id": "vegan",
+  "preferences": {
+   "dietary_preference": "vegan"
+  },
+  "forbidden": [
+   "milk",
+   "curd",
+   "dahi",
+   "paneer",
+   "ghee",
+   "butter",
+   "buttermilk",
+   "chaas",
+   "lassi",
+   "cheese",
+   "khoa",
+   "cream",
+   "raita",
+   "kadhi",
+   "egg",
+   "honey",
+   "chicken",
+   "fish",
+   "mutton",
+   "prawn",
+   "meat",
+   "pork",
+   "beef"
+  ]
+ },
+ {
+  "id": "jain",
+  "preferences": {
+   "dietary_preference": "jain"
+  },
+  "forbidden": [
+   "onion",
+   "garlic",
+   "potato",
+   "aloo",
+   "carrot",
+   "ginger",
+   "radish",
+   "beetroot",
+   "sweet potato",
+   "mushroom",
+   "honey",
+   "egg",
+   "brinjal",
+   "arbi",
+   "chicken",
+   "fish",
+   "mutton",
+   "prawn",
+   "meat",
+   "pork",
+   "beef"
+  ]
+ },
+ {
+  "id": "sattvic",
+  "preferences": {
+   "dietary_preference": "sattvic"
+  },
+  "forbidden": [
+   "onion",
+   "garlic",
+   "egg",
+   "mushroom",
+   "chicken",
+   "fish",
+   "mutton",
+   "prawn",
+   "meat",
+   "pork",
+   "beef"
+  ]
+ },
+ {
+  "id": "pescatarian",
+  "preferences": {
+   "dietary_preference": "pescatarian"
+  },
+  "forbidden": [
+   "chicken",
+   "mutton",
+   "pork",
+   "beef"
+  ]
+ },
+ {
+  "id": "halal",
+  "preferences": {
+   "dietary_preference": "halal"
+  },
+  "forbidden": [
+   "pork",
+   "ham",
+   "bacon",
+   "wine",
+   "alcohol"
+  ]
+ },
+ {
+  "id": "shellfish_allergy",
+  "preferences": {
+   "dietary_preference": "non_vegetarian",
+   "allergies": [
+    "shellfish"
+   ]
+  },
+  "forbidden": [
+   "prawn",
+   "shrimp",
+   "crab",
+   "jhinga",
+   "lobster"
+  ]
+ },
+ {
+  "id": "fish_allergy",
+  "preferences": {
+   "dietary_preference": "non_vegetarian",
+   "allergies": [
+    "fish"
+   ]
+  },
+  "forbidden": [
+   "fish",
+   "rohu",
+   "pomfret",
+   "surmai"
+  ]
+ },
+ {
+  "id": "seafood_allergy",
+  "preferences": {
+   "dietary_preference": "non_vegetarian",
+   "allergies": [
+    "seafood"
+   ]
+  },
+  "forbidden": [
+   "fish",
+   "prawn",
+   "shrimp",
+   "crab",
+   "rohu"
+  ]
+ },
+ {
+  "id": "soy_allergy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "soy"
+   ]
+  },
+  "forbidden": [
+   "soy",
+   "soya",
+   "tofu",
+   "nutrela"
+  ]
+ },
+ {
+  "id": "sesame_allergy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "sesame"
+   ]
+  },
+  "forbidden": [
+   "sesame",
+   "til"
+  ]
+ },
+ {
+  "id": "navratri",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "fasting_mode": "navratri"
+  },
+  "forbidden": [
+   "atta",
+   "phulka",
+   "dal",
+   "onion",
+   "garlic",
+   "besan",
+   "poha",
+   "oats",
+   "toast",
+   "bread",
+   "brown rice",
+   "jeera rice",
+   "toor",
+   "chana",
+   "moong dal"
+  ]
+ },
+ {
+  "id": "ekadashi",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "fasting_mode": "ekadashi"
+  },
+  "forbidden": [
+   "atta",
+   "phulka",
+   "dal",
+   "besan",
+   "poha",
+   "oats",
+   "toor",
+   "chana",
+   "brown rice"
+  ]
+ },
+ {
+  "id": "diabetic",
+  "preferences": {
+   "dietary_preference": "vegetarian"
+  },
+  "health": {
+   "age": 45,
+   "gender": "male",
+   "height_cm": 170,
+   "weight_kg": 72,
+   "activity_level": "lightly_active",
+   "diseases": [
+    "type 2 diabetes"
+   ]
+  },
+  "forbidden": [
+   "sugar",
+   "jaggery",
+   "honey",
+   "gur"
+  ]
+ },
+ {
+  "id": "hypertensive",
+  "preferences": {
+   "dietary_preference": "vegetarian"
+  },
+  "health": {
+   "age": 45,
+   "gender": "male",
+   "height_cm": 170,
+   "weight_kg": 72,
+   "activity_level": "lightly_active",
+   "diseases": [
+    "hypertension"
+   ]
+  },
+  "forbidden": [
+   "pickle",
+   "papad",
+   "namkeen",
+   "achar"
+  ]
+ },
+ {
+  "id": "dislikes_karela_bhindi",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "dislikes": [
+    "karela",
+    "bhindi"
+   ]
+  },
+  "forbidden": [
+   "karela",
+   "bhindi",
+   "okra",
+   "bitter gourd"
+  ]
+ },
+ {
+  "id": "dislikes_onion",
+  "preferences": {
+   "dietary_preference": "non_vegetarian",
+   "dislikes": [
+    "onion"
+   ]
+  },
+  "forbidden": [
+   "onion",
+   "pyaz"
+  ]
+ },
+ {
+  "id": "vegan_peanut_gluten_south",
+  "preferences": {
+   "dietary_preference": "vegan",
+   "allergies": [
+    "peanut",
+    "gluten"
+   ],
+   "regional_cuisine": "South Indian"
+  },
+  "forbidden": [
+   "milk",
+   "curd",
+   "dahi",
+   "paneer",
+   "ghee",
+   "butter",
+   "buttermilk",
+   "chaas",
+   "lassi",
+   "cheese",
+   "khoa",
+   "cream",
+   "raita",
+   "kadhi",
+   "peanut",
+   "groundnut",
+   "moongphali",
+   "chikki",
+   "atta",
+   "wheat",
+   "maida",
+   "roti",
+   "phulka",
+   "paratha",
+   "bread",
+   "toast",
+   "suji",
+   "rava",
+   "semiya",
+   "dalia",
+   "broken wheat",
+   "oats",
+   "egg"
+  ]
+ },
+ {
+  "id": "dairy_allergy_south",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "milk"
+   ],
+   "regional_cuisine": "South Indian"
+  },
+  "forbidden": [
+   "milk",
+   "curd",
+   "dahi",
+   "paneer",
+   "ghee",
+   "butter",
+   "buttermilk",
+   "chaas",
+   "lassi",
+   "cheese",
+   "khoa",
+   "cream",
+   "raita",
+   "kadhi"
+  ]
+ },
+ {
+  "id": "coeliac_and_dairy",
+  "preferences": {
+   "dietary_preference": "vegetarian",
+   "allergies": [
+    "dairy"
+   ]
+  },
+  "health": {
+   "age": 45,
+   "gender": "male",
+   "height_cm": 170,
+   "weight_kg": 72,
+   "activity_level": "lightly_active",
+   "diseases": [
+    "coeliac"
+   ]
+  },
+  "forbidden": [
+   "atta",
+   "wheat",
+   "maida",
+   "roti",
+   "phulka",
+   "paratha",
+   "bread",
+   "toast",
+   "suji",
+   "rava",
+   "semiya",
+   "dalia",
+   "broken wheat",
+   "oats",
+   "milk",
+   "curd",
+   "dahi",
+   "paneer",
+   "ghee",
+   "butter",
+   "buttermilk",
+   "chaas",
+   "lassi",
+   "cheese",
+   "khoa",
+   "cream",
+   "raita",
+   "kadhi"
+  ]
+ }
+]
