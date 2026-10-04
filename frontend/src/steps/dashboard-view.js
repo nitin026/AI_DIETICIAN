@@ -462,7 +462,31 @@ export function renderDashboard(root, onNavigate) {
   }
 }
 
-/* ── Multimodal Plate Snap & Log Modal ───────────────────────────────── */
+/* ── Photo meal logging: analyse, review, then log ──────────────────────── */
+//
+// Rewritten in the October 2026 audit. The old modal read field names the
+// backend never sent (estimated_protein_g...), so every photo logged a fixed
+// 17 g protein / 76 g carbs / 15 g fat; it logged those fallbacks even when
+// the upload failed; and a "Use Sample Indian Thali" button wrote invented
+// numbers into the real account. Now the server lists the items it sees, the
+// user corrects portions, and the server recomputes nutrition from IFCT 2017
+// for exactly what was confirmed.
+
+/** Downscale a photo in the browser before upload: 5 MB phone photos over 3G are slow. */
+async function compressImage(file, maxSide = 1600, quality = 0.85) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', quality));
+    return blob ? new File([blob], 'meal.jpg', { type: 'image/jpeg' }) : file;
+  } catch {
+    return file;
+  }
+}
 
 function openSnapLogModal(nav, onRefresh) {
   const existing = document.getElementById('snapLogModal');
@@ -472,203 +496,167 @@ function openSnapLogModal(nav, onRefresh) {
   backdrop.id = 'snapLogModal';
   backdrop.className = 'modal-backdrop';
   backdrop.innerHTML = `
-    <div class="modal-card" style="max-width:560px;width:95%;">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="snapTitle" style="max-width:560px;width:95%;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-        <h3 style="margin:0;font-size:1.2rem;display:flex;align-items:center;gap:8px;">
-          <span>📸</span> Snap & Log Food Plate
+        <h3 id="snapTitle" style="margin:0;font-size:1.2rem;display:flex;align-items:center;gap:8px;">
+          <span aria-hidden="true">📸</span> Log a meal from a photo
         </h3>
-        <button type="button" id="closeSnapModal" style="background:none;border:none;font-size:1.4rem;color:var(--text-muted);cursor:pointer;line-height:1;">&times;</button>
+        <button type="button" id="closeSnapModal" aria-label="Close" style="background:none;border:none;font-size:1.4rem;color:var(--text-muted);cursor:pointer;line-height:1;">&times;</button>
       </div>
       <p style="font-size:0.85rem;color:var(--text-muted);margin:0 0 14px;line-height:1.4;">
-        Multimodal AI Vision analyzes your meal, estimates calories and macros against Indian dietary standards, and logs it immediately.
+        We identify the foods and estimate portions. You check them, then we calculate
+        nutrition from the Indian Food Composition Tables (IFCT 2017). Photo estimates are rough.
       </p>
 
-      <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
-        <label class="btn btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;">
-          <span>📁 Upload Food Photo</span>
-          <input type="file" id="snapFileInput" accept="image/*" style="display:none;" />
-        </label>
-        <button type="button" id="snapSampleThaliBtn" class="btn btn-secondary btn-sm">
-          🍽️ Use Sample Indian Thali
-        </button>
-      </div>
+      <label class="btn btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px;margin-bottom:14px;">
+        <span>📷 Take or choose a photo</span>
+        <input type="file" id="snapFileInput" accept="image/*" capture="environment" style="display:none;" />
+      </label>
 
       <div id="snapPreviewBox" style="display:none;margin-bottom:14px;text-align:center;">
-        <img id="snapPreviewImg" style="max-height:160px;max-width:100%;border-radius:8px;border:1px solid var(--border-subtle);object-fit:cover;" />
-        <div id="snapPreviewCaption" style="font-size:0.75rem;color:var(--text-muted);margin-top:4px;"></div>
+        <img id="snapPreviewImg" alt="Your meal" style="max-height:160px;max-width:100%;border-radius:8px;border:1px solid var(--border-subtle);object-fit:cover;" />
       </div>
 
-      <div id="snapResultArea" style="display:none;margin-bottom:14px;padding:12px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-subtle);">
-        <!-- Populated on analysis -->
-      </div>
+      <div id="snapResultArea" style="display:none;margin-bottom:14px;padding:12px;background:var(--bg-subtle);border-radius:8px;border:1px solid var(--border-subtle);"></div>
 
-      <div id="snapActionButtons" style="display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+      <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:10px;border-top:1px solid var(--border-subtle);">
         <button type="button" id="snapCancelBtn" class="btn btn-secondary btn-sm">Cancel</button>
-        <button type="button" id="snapAnalyzeBtn" class="btn btn-primary btn-sm" disabled>Analyze Food Plate</button>
+        <button type="button" id="snapAnalyzeBtn" class="btn btn-primary btn-sm" disabled>Identify foods</button>
       </div>
     </div>
   `;
 
   document.body.appendChild(backdrop);
-  const close = () => backdrop.remove();
+  const close = () => {
+    document.removeEventListener('keydown', onKey);
+    backdrop.remove();
+  };
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
   backdrop.querySelector('#closeSnapModal').addEventListener('click', close);
   backdrop.querySelector('#snapCancelBtn').addEventListener('click', close);
   backdrop.addEventListener('click', (e) => { if (e.target === backdrop) close(); });
 
   const fileInput = backdrop.querySelector('#snapFileInput');
-  const sampleBtn = backdrop.querySelector('#snapSampleThaliBtn');
   const previewBox = backdrop.querySelector('#snapPreviewBox');
   const previewImg = backdrop.querySelector('#snapPreviewImg');
-  const previewCaption = backdrop.querySelector('#snapPreviewCaption');
   const resultArea = backdrop.querySelector('#snapResultArea');
   const analyzeBtn = backdrop.querySelector('#snapAnalyzeBtn');
-
   let selectedFile = null;
 
   fileInput.addEventListener('change', (e) => {
     const file = e.target.files && e.target.files[0];
     if (!file) return;
     selectedFile = file;
-    const reader = new FileReader();
-    reader.onload = (evt) => {
-      previewImg.src = evt.target.result;
-      previewCaption.textContent = `${file.name} (${Math.round(file.size / 1024)} KB)`;
-      previewBox.style.display = 'block';
-      analyzeBtn.disabled = false;
-      resultArea.style.display = 'none';
-    };
-    reader.readAsDataURL(file);
-  });
-
-  sampleBtn.addEventListener('click', () => {
-    selectedFile = null;
-    const canvas = document.createElement('canvas');
-    canvas.width = 320; canvas.height = 160;
-    const ctx = canvas.getContext('2d');
-    ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, 0, 320, 160);
-    ctx.fillStyle = '#10b981'; ctx.font = 'bold 15px sans-serif';
-    ctx.fillText('🥗 Sample Indian Thali', 30, 70);
-    ctx.font = '12px sans-serif'; ctx.fillStyle = '#64748b';
-    ctx.fillText('Dal Tadka · Bhindi Sabzi · 2 Roti · Salad', 30, 95);
-    previewImg.src = canvas.toDataURL();
-    previewCaption.textContent = 'North Indian Vegetarian Thali Sample';
+    previewImg.src = URL.createObjectURL(file);
     previewBox.style.display = 'block';
     analyzeBtn.disabled = false;
     resultArea.style.display = 'none';
   });
 
   analyzeBtn.addEventListener('click', async () => {
+    if (!selectedFile) return;
     analyzeBtn.disabled = true;
-    analyzeBtn.textContent = 'Analyzing plate…';
+    analyzeBtn.textContent = 'Identifying…';
+    const upload = await compressImage(selectedFile);
+    const analysis = await postFileWithData('/api/chat-image', upload, 'file', {});
+    analyzeBtn.textContent = 'Identify foods';
 
-    try {
-      let analysisData = null;
-      if (selectedFile) {
-        analysisData = await postFileWithData('/api/chat-image', selectedFile, 'file', {
-          prompt: 'Analyze this Indian food plate for calorie, macronutrient breakdown, and glycemic impact.'
-        });
-      } else {
-        analysisData = {
-          reply: 'Detected North Indian Lunch Thali: Yellow Dal Tadka (1 bowl), Bhindi Masala (1 katori), 2 Phulkas (whole wheat), and Cucumber Onion Salad.',
-          dish_name: 'North Indian Lunch Thali',
-          estimated_calories: 520,
-          estimated_protein_g: 17,
-          estimated_carbs_g: 76,
-          estimated_fat_g: 15,
-          estimated_fiber_g: 11,
-          glycemic_impact: 'Moderate (Low excursion when salad is eaten first)'
-        };
-      }
-
-      const mealName = analysisData?.dish_name || 'Home Cooked Indian Meal';
-      const cal = analysisData?.estimated_calories || 520;
-      const prot = analysisData?.estimated_protein_g || 17;
-      const carbs = analysisData?.estimated_carbs_g || 76;
-      const fat = analysisData?.estimated_fat_g || 15;
-      const fiber = analysisData?.estimated_fiber_g || 10;
-
-      resultArea.innerHTML = `
-        <div style="font-weight:700;font-size:1rem;color:var(--text-heading);margin-bottom:6px;">
-          🍽️ ${escapeHtml(mealName)}
-        </div>
-        <p style="font-size:0.8rem;color:var(--text-muted);margin:0 0 10px;line-height:1.4;">
-          ${escapeHtml(analysisData?.reply?.slice(0, 180) || '')}…
-        </p>
-
-        <div style="display:grid;grid-template-columns:repeat(4, 1fr);gap:8px;text-align:center;margin-bottom:12px;">
-          <div style="background:var(--bg-card);padding:6px;border-radius:6px;border:1px solid var(--border-subtle);">
-            <span style="font-size:0.7rem;color:var(--text-muted);display:block;">Calories</span>
-            <strong style="font-size:1.1rem;color:var(--primary);">${cal}</strong>
-          </div>
-          <div style="background:var(--bg-card);padding:6px;border-radius:6px;border:1px solid var(--border-subtle);">
-            <span style="font-size:0.7rem;color:var(--text-muted);display:block;">Protein</span>
-            <strong style="font-size:1.1rem;color:#3b82f6;">${prot}g</strong>
-          </div>
-          <div style="background:var(--bg-card);padding:6px;border-radius:6px;border:1px solid var(--border-subtle);">
-            <span style="font-size:0.7rem;color:var(--text-muted);display:block;">Carbs</span>
-            <strong style="font-size:1.1rem;color:#f59e0b;">${carbs}g</strong>
-          </div>
-          <div style="background:var(--bg-card);padding:6px;border-radius:6px;border:1px solid var(--border-subtle);">
-            <span style="font-size:0.7rem;color:var(--text-muted);display:block;">Fats</span>
-            <strong style="font-size:1.1rem;color:#ef4444;">${fat}g</strong>
-          </div>
-        </div>
-
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:0.825rem;">
-          <span style="color:var(--text-muted);">Meal Slot:</span>
-          <select id="snapMealSlotSelect" class="form-select form-select-sm" style="width:auto;padding:4px 8px;font-size:0.825rem;">
-            <option value="lunch" selected>Lunch ☀️</option>
-            <option value="breakfast">Breakfast 🌅</option>
-            <option value="dinner">Dinner 🌙</option>
-            <option value="snack">Evening Snack ☕</option>
-          </select>
-        </div>
-
-        <button type="button" id="confirmLogPlateBtn" class="btn btn-primary btn-sm" style="width:100%;font-weight:600;">
-          ✓ Confirm & Log to Today's Nutrition
-        </button>
-      `;
-      resultArea.style.display = 'block';
-      analyzeBtn.style.display = 'none';
-
-      resultArea.querySelector('#confirmLogPlateBtn').addEventListener('click', async (e) => {
-        const confirmBtn = e.currentTarget;
-        confirmBtn.disabled = true;
-        confirmBtn.textContent = 'Logging to database…';
-        const slot = resultArea.querySelector('#snapMealSlotSelect').value;
-
-        try {
-          const logRes = await postJSON('/api/chat-image/log-meal', {
-            user_id: state.userId,
-            meal_name: mealName,
-            calories: cal,
-            protein_g: prot,
-            carbs_g: carbs,
-            fat_g: fat,
-            fiber_g: fiber,
-            meal_type: slot
-          });
-
-          if (logRes && logRes.status === 'success') {
-            toast.success(`Logged ${mealName} (+${cal} kcal) to today's adherence!`);
-            close();
-            if (typeof onRefresh === 'function') onRefresh();
-          } else {
-            toast.error('Could not log meal to adherence.');
-            confirmBtn.disabled = false;
-            confirmBtn.textContent = '✓ Confirm & Log to Today';
-          }
-        } catch (err) {
-          toast.error('Logging failed: ' + err.message);
-          confirmBtn.disabled = false;
-          confirmBtn.textContent = '✓ Confirm & Log to Today';
-        }
-      });
-
-    } catch (err) {
-      toast.error('Analysis failed: ' + err.message);
+    resultArea.style.display = 'block';
+    // A failed upload returns null. Nothing is logged in that case -- the old
+    // modal logged its fallback numbers anyway.
+    if (!analysis) {
+      resultArea.innerHTML = '<p class="text-muted" style="margin:0;">The photo could not be analysed. Nothing was logged.</p>';
       analyzeBtn.disabled = false;
-      analyzeBtn.textContent = 'Analyze Food Plate';
+      return;
     }
+    if (!analysis.recognised) {
+      resultArea.innerHTML = `<p style="margin:0;">${escapeHtml(analysis.reason || 'No food was recognised.')} Nothing was logged.</p>`;
+      analyzeBtn.disabled = false;
+      return;
+    }
+    renderReview(analysis);
   });
+
+  function renderReview(analysis) {
+    const items = analysis.items.map((item) => ({ ...item }));
+    const n = analysis.nutrition || {};
+    const confidence = Number.isFinite(analysis.confidence_score)
+      ? `${Math.round(analysis.confidence_score * 100)}%` : 'not given';
+    resultArea.innerHTML = `
+      <div style="font-weight:700;margin-bottom:4px;">🍽️ ${escapeHtml(analysis.dish_name || 'Your meal')}</div>
+      <div style="font-size:0.75rem;color:var(--text-muted);margin-bottom:8px;">
+        Recognition confidence (lowest item): ${escapeHtml(confidence)}
+      </div>
+      <table class="data-table" style="width:100%;font-size:0.85rem;">
+        <thead><tr><th>Food</th><th>Portion (cooked g)</th><th></th></tr></thead>
+        <tbody id="snapItems"></tbody>
+      </table>
+      ${(analysis.unresolved || []).length ? `<p style="font-size:0.75rem;color:var(--text-muted);">
+        Not in the food database, so not counted: ${analysis.unresolved.map(escapeHtml).join(', ')}</p>` : ''}
+      <p style="font-size:0.85rem;margin:10px 0 4px;">
+        As identified: <strong>${Math.round(n.calories || 0)} kcal</strong> ·
+        protein ${Math.round(n.protein_g || 0)} g · carbs ${Math.round(n.carbs_g || 0)} g · fat ${Math.round(n.fat_g || 0)} g
+      </p>
+      <p style="font-size:0.75rem;color:var(--text-muted);margin:0 0 10px;">${escapeHtml(analysis.estimate_note || '')}
+        If you change portions, the totals are recalculated when you log.</p>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
+        <label for="snapMealSlotSelect" style="font-size:0.85rem;">Meal</label>
+        <select id="snapMealSlotSelect" class="form-select form-select-sm" style="width:auto;">
+          <option value="breakfast">Breakfast</option>
+          <option value="lunch" selected>Lunch</option>
+          <option value="evening_snack">Evening snack</option>
+          <option value="dinner">Dinner</option>
+        </select>
+      </div>
+      <button type="button" id="confirmLogPlateBtn" class="btn btn-primary btn-sm" style="width:100%;font-weight:600;">
+        ✓ These are right — log this meal
+      </button>
+    `;
+    const tbody = resultArea.querySelector('#snapItems');
+    const drawRows = () => {
+      tbody.innerHTML = items.map((item, i) => `
+        <tr>
+          <td>${escapeHtml(item.name)}${item.household_measure ? `<div style="font-size:0.7rem;color:var(--text-muted);">${escapeHtml(item.household_measure)}</div>` : ''}</td>
+          <td><input type="number" inputmode="numeric" min="1" max="2000" step="5" value="${Number(item.cooked_grams) || 0}"
+                     data-i="${i}" aria-label="Portion of ${escapeHtml(item.name)} in grams" style="width:90px;" /></td>
+          <td><button type="button" class="btn btn-secondary btn-sm" data-remove="${i}" aria-label="Remove ${escapeHtml(item.name)}">✕</button></td>
+        </tr>`).join('');
+    };
+    drawRows();
+    tbody.addEventListener('input', (e) => {
+      const i = Number(e.target.dataset.i);
+      if (Number.isInteger(i)) items[i].cooked_grams = Number(e.target.value);
+    });
+    tbody.addEventListener('click', (e) => {
+      const i = Number(e.target.dataset.remove);
+      if (Number.isInteger(i)) { items.splice(i, 1); drawRows(); }
+    });
+
+    resultArea.querySelector('#confirmLogPlateBtn').addEventListener('click', async (e) => {
+      const confirmBtn = e.currentTarget;
+      const kept = items.filter((item) => Number(item.cooked_grams) > 0);
+      if (!kept.length) { toast.info('Add at least one food with a portion.'); return; }
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Logging…';
+      const logRes = await postJSON('/api/chat-image/log-confirmed', {
+        user_id: state.userId,
+        dish_name: analysis.dish_name || 'Meal from photo',
+        meal_type: resultArea.querySelector('#snapMealSlotSelect').value,
+        items: kept.map((item) => ({
+          name: item.name, cooked_grams: Number(item.cooked_grams),
+          main_ingredient: item.matched_food || null,
+        })),
+      });
+      // Success only on a confirmed save.
+      if (logRes && logRes.status === 'success') {
+        toast.success(`Logged ${Math.round(logRes.item.calories)} kcal, ${Math.round(logRes.item.protein_g)} g protein.`);
+        close();
+        if (typeof onRefresh === 'function') onRefresh();
+      } else {
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = '✓ These are right — log this meal';
+      }
+    });
+  }
 }
