@@ -142,6 +142,8 @@ class HealthProfile(BaseModel):
 
     # Anthropometry and risk factors used with Asian Indian cut-offs.
     waist_cm: Optional[float] = Field(default=None, ge=40, le=250, description="Waist at the navel, cm")
+    #: Night or rotating shifts change meal timing advice.
+    shift_work: Optional[bool] = None
     family_history_diabetes: Optional[Literal["none", "one_parent", "both_parents"]] = None
 
     labs: Optional[LabValues] = None
@@ -200,6 +202,12 @@ class PreferenceProfile(BaseModel):
     budget: BudgetPreference = BudgetPreference.medium
     cooking_skill: CookingSkill = CookingSkill.intermediate
     regional_cuisine: str = Field(default="North Indian", description="e.g. 'South Indian', 'Bengali'")
+    #: People the grocery list and budget are for (budget is per person/day).
+    household_size: Optional[int] = Field(default=None, ge=1, le=20)
+    #: Who prepares meals: plans for a hostel mess or tiffin service cannot
+    #: assume a home kitchen.
+    cook: Optional[Literal["self", "family", "cook_or_maid", "hostel_or_mess", "tiffin", "eating_out"]] = None
+    kitchen_equipment: List[str] = Field(default_factory=list, description="e.g. pressure cooker, tawa, no oven")
     fasting_mode: FastingMode = FastingMode.none
     #: Days the fasting rules apply to. Empty means every day of the plan
     #: (Navratri, Ramadan); a weekly vrat names its day, e.g. ["Monday"].

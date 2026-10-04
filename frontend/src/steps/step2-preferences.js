@@ -48,6 +48,10 @@ export function renderPreferences(root) {
           ['eggetarian', '🟡', t('prefs.egg')],
           ['non_vegetarian', '🔴', t('prefs.nonveg')],
           ['vegan', '🌱', t('prefs.vegan')],
+          ['jain', '🙏', 'Jain'],
+          ['sattvic', '🪷', 'Sattvic'],
+          ['pescatarian', '🐟', 'Pescatarian'],
+          ['halal', '☪️', 'Halal'],
         ].map(([val, icon, label]) => `
           <button type="button" role="radio" class="choice-card${(p.dietary_preference || 'vegetarian') === val ? ' active' : ''}"
                   data-value="${val}" aria-checked="${(p.dietary_preference || 'vegetarian') === val}">
@@ -221,6 +225,11 @@ export function renderPreferences(root) {
       budget: document.getElementById('budgetPreference').value,
       cooking_skill: document.getElementById('cookingSkill').value,
       regional_cuisine,
+      // Kept from onboarding; edited there or in the profile.
+      fasting_mode: state.preferenceProfile?.fasting_mode || 'none',
+      fasting_days: state.preferenceProfile?.fasting_days || [],
+      ...(state.preferenceProfile?.household_size ? { household_size: state.preferenceProfile.household_size } : {}),
+      ...(state.preferenceProfile?.cook ? { cook: state.preferenceProfile.cook } : {}),
     };
 
     // Diet type changes iron/zinc bioavailability and B12 attainability, so a
@@ -256,6 +265,18 @@ export function renderPreferences(root) {
       eggetarian:
         'Eggs add B12, choline and easily absorbed protein, which makes '
         + 'several targets easier to reach.',
+      jain:
+        'No onion, garlic, potato, carrot, ginger or other root vegetables, '
+        + 'no honey or mushrooms. B12 comes from milk and curd, so dairy stays in.',
+      sattvic:
+        'Vegetarian without onion or garlic. We use hing, ginger and fresh '
+        + 'herbs for flavour.',
+      pescatarian:
+        'Fish and eggs but no meat or poultry. Fatty fish such as mackerel '
+        + '(bangda) and sardine (mathi) add omega-3.',
+      halal:
+        'No pork or alcohol. Buy meat from a halal source: a meal plan cannot '
+        + 'check how it was slaughtered.',
     };
     if (!notes[value]) return;
     const note = document.createElement('div');
