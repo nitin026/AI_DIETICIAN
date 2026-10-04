@@ -86,6 +86,19 @@ class AddictionProfile(BaseModel):
     tobacco: AddictionFrequency = AddictionFrequency.never
 
 
+class LabValues(BaseModel):
+    """
+    The latest results that change a nutrition rule. All optional: a missing
+    value means "not known", and every rule that uses one says so rather than
+    assuming a normal result.
+    """
+    egfr: Optional[float] = Field(default=None, ge=1, le=200, description="eGFR, mL/min/1.73m2")
+    serum_potassium: Optional[float] = Field(default=None, ge=1.5, le=9.0, description="mmol/L")
+    fasting_glucose_mg_dl: Optional[float] = Field(default=None, ge=20, le=900)
+    hba1c_pct: Optional[float] = Field(default=None, ge=3.0, le=20.0)
+    hemoglobin_g_dl: Optional[float] = Field(default=None, ge=2.0, le=25.0)
+
+
 class HealthProfile(BaseModel):
     name: Optional[str] = Field(default=None, description="Full name of user")
     age: int = Field(..., ge=5, le=120, description="Age in years")
@@ -98,13 +111,27 @@ class HealthProfile(BaseModel):
     diseases: List[str] = Field(default_factory=list, description="e.g. ['type-2 diabetes','hypertension']")
     medications: List[str] = Field(default_factory=list, description="e.g. ['metformin 500mg']")
     addictions: AddictionProfile = Field(default_factory=AddictionProfile)
-    bmr_equation: Literal["mifflin_st_jeor", "icmr_nin_who_fao_unu"] = "mifflin_st_jeor"
+    #: ICMR-NIN 2020 is the default: Mifflin-St Jeor was derived in Western
+    #: adults and overestimates BMR in Indians, who carry more fat at the same
+    #: weight. Mifflin stays available as an explicit choice.
+    bmr_equation: Literal["mifflin_st_jeor", "icmr_nin_who_fao_unu"] = "icmr_nin_who_fao_unu"
 
     # Life stage. Both materially change micronutrient requirements (iron,
     # folate, iodine, calcium, choline, vitamin A), so they are first-class
     # inputs to the derivation engine rather than free-text "conditions".
     pregnant: bool = False
     lactating: bool = False
+    #: ICMR-NIN 2020 adds energy from the 2nd trimester and protein by trimester.
+    pregnancy_trimester: Optional[Literal[1, 2, 3]] = None
+    #: Months since delivery while breastfeeding: ICMR adds +600 kcal for
+    #: 0-6 months and +520 kcal for 7-12 months.
+    lactation_months: Optional[int] = Field(default=None, ge=0, le=36)
+
+    # Anthropometry and risk factors used with Asian Indian cut-offs.
+    waist_cm: Optional[float] = Field(default=None, ge=40, le=250, description="Waist at the navel, cm")
+    family_history_diabetes: Optional[Literal["none", "one_parent", "both_parents"]] = None
+
+    labs: Optional[LabValues] = None
 
     @model_validator(mode="before")
     @classmethod
@@ -144,6 +171,10 @@ class HealthProfile(BaseModel):
             # stale checkbox after switching gender in the form.
             object.__setattr__(self, "pregnant", False)
             object.__setattr__(self, "lactating", False)
+        if not self.pregnant:
+            object.__setattr__(self, "pregnancy_trimester", None)
+        if not self.lactating:
+            object.__setattr__(self, "lactation_months", None)
         return self
 
 
