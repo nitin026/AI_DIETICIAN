@@ -69,6 +69,15 @@ class User(Base):
     #: Tokens issued before this instant are refused: set on password change
     #: and account deletion, so "sign out everywhere" really does.
     sessions_valid_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: Reminders go only to this number, and only once it is verified by a
+    #: one-time code (E.164, Indian mobiles: +91 and ten digits).
+    phone: Mapped[str | None] = mapped_column(String(16), unique=True, nullable=True)
+    phone_verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    #: A number being verified; it replaces `phone` only when the code matches.
+    phone_pending: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    phone_otp_hash: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    phone_otp_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    phone_otp_attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, onupdate=utc_now)
 

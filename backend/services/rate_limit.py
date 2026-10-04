@@ -75,6 +75,7 @@ ACTION_LIMITS: dict[str, tuple[int, float]] = {
     "report_upload": (20, 60 * 60),
     "image_upload": (40, 60 * 60),
     "voice": (60, 60 * 60),
+    "otp": (5, 60 * 60),
 }
 _action_limiters = {name: SlidingWindowLimiter(n, window) for name, (n, window) in ACTION_LIMITS.items()}
 

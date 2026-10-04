@@ -51,6 +51,7 @@ from backend.routers import (
     me_router,
     clinician_router,
     observation_router,
+    webhook_router,
 )
 
 configure_logger()
@@ -103,8 +104,24 @@ async def lifespan(app: FastAPI):
 
     retention_task = asyncio.create_task(_retention_loop())
 
+    # Reminders at their IST time (services/reminder_scheduler.py).
+    async def _reminder_loop() -> None:
+        from backend.services.reminder_scheduler import run_once
+        while True:
+            try:
+                result = await asyncio.to_thread(run_once)
+                if result["due"]:
+                    logger.info("Reminders: {} due, {} sent", result["due"], result["sent"])
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("Reminder run failed: {}", type(exc).__name__)
+            await asyncio.sleep(60)
+
+    reminder_task = asyncio.create_task(_reminder_loop()) if settings.reminder_scheduler_enabled else None
+
     yield
 
+    if reminder_task is not None:
+        reminder_task.cancel()
     retention_task.cancel()
     warm_task.cancel()
     logger.info("Shutting down AI Dietitian API …")
@@ -232,6 +249,7 @@ app.include_router(care_router.router, prefix="/api/care", tags=["Care team"])
 app.include_router(me_router.router, prefix="/api/me", tags=["My data"])
 app.include_router(clinician_router.router, prefix="/api/clinicians", tags=["Clinicians"])
 app.include_router(observation_router.router, prefix="/api/observations", tags=["Measurements"])
+app.include_router(webhook_router.router, prefix="/api/webhooks", tags=["Messaging webhooks"])
 
 # ── Global exception handler ────────────────────────────────────────────────
 @app.exception_handler(Exception)

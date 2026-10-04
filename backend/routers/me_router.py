@@ -10,7 +10,7 @@ forever.
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -22,10 +22,10 @@ from backend.models.db_models import (
     AdherenceLog, CareTeam, ChatMessage, ClinicMembership, CommunicationMessage, Consent,
     MealFeedback, Observation, Profile, Reminder, User,
 )
-from backend.services import audit_service, care_team, consent_service, observation_service
+from backend.services import audit_service, care_team, consent_service, messaging, observation_service
 from backend.services.auth_service import hash_password, verify_password
 from backend.services.database import get_db
-from backend.services.rate_limit import client_key
+from backend.services.rate_limit import client_key, enforce
 from backend.services.storage_service import storage
 
 router = APIRouter(dependencies=[Depends(current_user_id)])
@@ -151,3 +151,49 @@ async def change_password(body: PasswordChange, request: Request,
                          ip=client_key(request))
     return {"changed": True, "signed_out_everywhere": True}
 
+
+
+# ── Phone for reminders ─────────────────────────────────────────────────────
+
+class PhoneStart(BaseModel):
+    phone: str = Field(min_length=10, max_length=20)
+    channel: Literal["sms", "whatsapp"] = "sms"
+
+
+class PhoneCode(BaseModel):
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
+
+
+@router.get("/phone")
+async def get_phone(user_id: str = Depends(current_user_id)) -> dict:
+    return messaging.phone_view(user_id)
+
+
+@router.post("/phone")
+async def start_phone_verification(body: PhoneStart, request: Request,
+                                   user_id: str = Depends(current_user_id)) -> dict:
+    enforce("otp", f"user:{user_id}")
+    try:
+        result = messaging.start_verification(user_id, body.phone, body.channel)
+    except messaging.MessagingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    audit_service.record("phone.verification_sent", actor_id=user_id, subject_user_id=user_id,
+                         ip=client_key(request))
+    return result
+
+
+@router.post("/phone/verify")
+async def confirm_phone(body: PhoneCode, request: Request, user_id: str = Depends(current_user_id)) -> dict:
+    try:
+        result = messaging.confirm_verification(user_id, body.code)
+    except messaging.MessagingError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    audit_service.record("phone.verified", actor_id=user_id, subject_user_id=user_id, ip=client_key(request))
+    return result
+
+
+@router.delete("/phone")
+async def delete_phone(request: Request, user_id: str = Depends(current_user_id)) -> dict:
+    messaging.remove_phone(user_id)
+    audit_service.record("phone.removed", actor_id=user_id, subject_user_id=user_id, ip=client_key(request))
+    return {"removed": True}

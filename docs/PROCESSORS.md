@@ -11,6 +11,8 @@ This lists every third party that can receive personal or health data from AI Di
 | **Hugging Face Inference** | `LLM_PROVIDER=huggingface` | The same text as Groq | Same as Groq |
 | **LangSmith** (tracing) | `LANGSMITH_TRACING=true` | Request metadata. Prompt and response text only if `LANGSMITH_FULL_PAYLOADS=true` | Keep full payloads off in production |
 | **Ollama / BioMistral** (local) | `LLM_PROVIDER=ollama` / `biomistral` | Stays on your own machine | Nothing leaves the server |
+| **Meta WhatsApp Cloud API** (reminders; US / global) | `COMMUNICATION_PROVIDER=live`, `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` | The verified mobile number, first name and the template variables (meal name, supplement name), only with "Reminders" consent | Health profile, conditions, lab values |
+| **MSG91** (SMS via TRAI DLT; India) | `COMMUNICATION_PROVIDER=live`, `MSG91_AUTH_KEY`, `SMS_DLT_TEMPLATES` | Same as WhatsApp, plus verification codes | Same as WhatsApp |
 
 The embedding and reranking models (`sentence-transformers`, `cross-encoder`) run locally and receive no user data. They are downloaded from Hugging Face once, at install time.
 
@@ -43,3 +45,14 @@ Each feature sends a different subset of the user's data:
 | Groq | ☐ | | | |
 | Google | ☐ | | | |
 | LangSmith | ☐ | | | |
+| Meta (WhatsApp) | ☐ | | | |
+| MSG91 | ☐ | | | |
+
+## Messaging templates
+
+Every WhatsApp and SMS message is one of the fixed templates in `backend/services/messaging.py`. Before going live:
+
+1. Register each template on the DLT portal of your SMS operator (Jio, Airtel, Vi or BSNL) under your Principal Entity ID with the exact text, variables as `{#var#}`, and put the template ids in `SMS_DLT_TEMPLATES` (JSON, keyed by template name).
+2. Submit the same templates to Meta for approval under the names in `TEMPLATES[...]["whatsapp"]`, in each language you use.
+3. Set `WHATSAPP_APP_SECRET` and `WHATSAPP_VERIFY_TOKEN` and point the Meta webhook at `/api/webhooks/whatsapp`. Without the secret, the webhook refuses every request.
+4. Run one reminder against a test number on each channel. The adapters have only been exercised against mock transports.

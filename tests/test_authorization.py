@@ -40,6 +40,9 @@ PUBLIC_PATHS = {
     "/api/demo/personas",
     "/api/demo/activate",   # throwaway demo accounts only — see test_demo_activate_*
     "/api/demo/status",
+    # Called by Meta, so no token: authenticated by its HMAC signature instead
+    # (tests/test_messaging.py::test_webhook_refuses_unsigned_or_unconfigured).
+    "/api/webhooks/whatsapp",
 }
 
 

@@ -88,11 +88,24 @@ class Settings(BaseSettings):
     # â”€â”€ YouTube Recipe Links â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     youtube_results_per_meal: int = 1
 
-    # Communication provider adapter
+    # ── Messaging (services/messaging.py) ─────────────────────────────
+    #: "mock" records messages without sending them; "live" sends WhatsApp
+    #: through the Meta Cloud API and SMS through MSG91 with DLT templates.
     communication_provider: str = "mock"
-    plivo_auth_id: str = ""
-    plivo_auth_token: str = Field(default="", repr=False)
-    plivo_source_number: str = ""
+    whatsapp_token: str = Field(default="", repr=False)
+    whatsapp_phone_number_id: str = ""
+    #: Signs inbound webhooks (X-Hub-Signature-256). Without it the webhook
+    #: refuses every request.
+    whatsapp_app_secret: str = Field(default="", repr=False)
+    whatsapp_verify_token: str = Field(default="", repr=False)
+    whatsapp_graph_version: str = "v21.0"
+    whatsapp_template_language: str = "en"
+    msg91_auth_key: str = Field(default="", repr=False)
+    #: TRAI DLT: one registered template id per message kind, as JSON, e.g.
+    #: {"meal": "1207...", "otp": "1207..."}. A kind without one is not sent.
+    sms_dlt_templates: dict[str, str] = Field(default_factory=dict)
+    #: Send saved reminders at their time. Run it in exactly one process.
+    reminder_scheduler_enabled: bool = True
     # â”€â”€ Streamlit Frontend â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
     backend_url: str = "http://localhost:8000"
     # ── Authentication & Security ─────────────────────────────────

@@ -4,7 +4,6 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
-from backend.services.communication_providers import get_communication_provider, provider_status
 
 from backend.services.storage_service import storage
 from backend.services import red_flags
@@ -39,38 +38,35 @@ def classify_inbound_intent(content: str) -> tuple[str, str]:
 
 
 def send_message(payload: dict[str, Any]) -> dict[str, Any]:
-    provider_message_id = _now_id("mockmsg")
+    """
+    Record a reply given inside a session (the voice assistant's answer). This
+    sends nothing to any phone; messages to a phone go through
+    services/messaging.deliver, which uses fixed templates and the verified
+    number only.
+    """
     record = {
         **payload,
+        "recipient": None,
         "direction": "outbound",
         "status": "sent",
-        "provider": "mock",
-        "provider_message_id": provider_message_id,
+        "provider": "in_session",
+        "provider_message_id": _now_id("session"),
         "risk_level": "low",
-        "metadata": {
-            **payload.get("metadata", {}),
-            "mock_delivery_note": "Stored locally. Replace MockProvider with Plivo SMS/WhatsApp/Voice API later.",
-            "sent_at": datetime.now(timezone.utc).isoformat(),
-        },
+        "metadata": {**payload.get("metadata", {}), "sent_at": datetime.now(timezone.utc).isoformat()},
     }
     saved = storage.append("communication_messages", record)
-    return {
-        "sent": True,
-        "provider": "mock",
-        "message": saved,
-        "plivo_alignment": "This mirrors an outbound programmable messaging call without requiring live credentials.",
-    }
+    return {"sent": True, "provider": "in_session", "message": saved}
 
 
 def receive_message(payload: dict[str, Any]) -> dict[str, Any]:
     intent, risk_level = classify_inbound_intent(payload.get("content", ""))
     record = {
         **payload,
-        "recipient": payload.get("sender"),
+        "recipient": None,
         "direction": "inbound",
         "message_type": "inbound_reply",
         "status": "received",
-        "provider": "mock",
+        "provider": payload.get("provider") or payload.get("channel") or "in_app",
         "provider_message_id": _now_id("inbound"),
         "intent": intent,
         "risk_level": risk_level,
@@ -161,5 +157,7 @@ def _recommended_action(intent: str, risk_level: str) -> str:
 
 
 def communication_provider_status() -> dict[str, Any]:
-    return provider_status()
+    from backend.services.messaging import status
+
+    return status()
 

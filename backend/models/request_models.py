@@ -7,7 +7,7 @@ from __future__ import annotations
 from enum import Enum
 from typing import Annotated, Any, Literal, List, Optional
 
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import ConfigDict, AfterValidator, BaseModel, Field, model_validator
 
 from backend.deps import validate_user_id
 
@@ -312,13 +312,18 @@ class ReminderRequest(BaseModel):
 
 
 class CommunicationSendRequest(BaseModel):
+    """
+    A reminder to the account's own verified number, from a fixed template
+    (services/messaging.py). Recipient and free text used to be accepted here,
+    which let any account send any text to any phone in the service's name;
+    they are now refused outright.
+    """
+    model_config = ConfigDict(extra="forbid")
+
     user_id: UserId
-    channel: Literal["sms", "whatsapp", "voice", "in_app"] = "sms"
-    recipient: str = Field(default="", max_length=40)
-    message_type: Literal["meal_reminder", "hydration", "supplement", "adherence", "follow_up", "freeform"] = "freeform"
-    content: str = Field(..., min_length=1, max_length=1000)
+    channel: Literal["sms", "whatsapp", "in_app"] = "in_app"
+    message_type: Literal["meal", "hydration", "supplement", "adherence", "follow_up"] = "adherence"
     related_reminder_id: Optional[str] = None
-    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class CommunicationInboundRequest(BaseModel):

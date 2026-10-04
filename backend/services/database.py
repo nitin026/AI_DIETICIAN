@@ -221,6 +221,14 @@ _SQLITE_ADDITIVE_COLUMNS: dict[str, dict[str, str]] = {
         "registration_verified": "BOOLEAN NOT NULL DEFAULT 0",
         "timezone": "VARCHAR(40) NOT NULL DEFAULT 'Asia/Kolkata'",
         "sessions_valid_after": "DATETIME",
+        # Phase 5.9 (migration 0004). SQLite cannot add a UNIQUE column with
+        # ALTER TABLE; uniqueness on old dev databases comes from migrations.
+        "phone": "VARCHAR(16)",
+        "phone_verified_at": "DATETIME",
+        "phone_pending": "VARCHAR(16)",
+        "phone_otp_hash": "VARCHAR(128)",
+        "phone_otp_expires_at": "DATETIME",
+        "phone_otp_attempts": "INTEGER NOT NULL DEFAULT 0",
     },
 }
 

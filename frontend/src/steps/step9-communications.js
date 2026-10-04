@@ -123,31 +123,26 @@ export function renderCommunications(root) {
         <div class="form-group">
           <label for="send-channel">Channel</label>
           <select id="send-channel">
-            <option value="sms">SMS</option>
-            <option value="whatsapp">WhatsApp</option>
-            <option value="voice">Voice</option>
             <option value="in_app">In-App</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="sms">SMS</option>
           </select>
         </div>
         <div class="form-group">
           <label for="send-msg-type">Message Type</label>
           <select id="send-msg-type">
-            <option value="meal_reminder">Meal Reminder</option>
+            <option value="adherence">Daily check-in</option>
+            <option value="meal">Meal</option>
             <option value="hydration">Hydration</option>
             <option value="supplement">Supplement</option>
-            <option value="adherence">Adherence</option>
             <option value="follow_up">Follow-up</option>
-            <option value="freeform">Freeform</option>
           </select>
         </div>
-        <div class="form-group">
-          <label for="send-recipient">Recipient</label>
-          <input type="text" id="send-recipient" placeholder="Phone or ID" />
-        </div>
-        <div class="form-group">
-          <label for="send-content">Content</label>
-          <textarea id="send-content" rows="3" placeholder="Message content…"></textarea>
-        </div>
+        <!-- Messages use fixed, pre-registered templates (WhatsApp approval,
+             TRAI DLT) and go only to your verified number: there is no
+             recipient or free-text box. -->
+        <p class="field-help" id="send-preview" style="white-space:pre-wrap;"></p>
+        <p class="field-help">Sent to your verified mobile number (set it in Privacy &amp; data).</p>
         <button class="btn btn-primary" id="send-btn">Send</button>
         <div id="send-msg" style="margin-top:0.75rem;"></div>
       </div>
@@ -321,6 +316,17 @@ export function renderCommunications(root) {
     }
   });
 
+  // Show the exact text that will be sent for the chosen template.
+  getJSON('/reminders/templates/list', { silent: true }).then((data) => {
+    const templates = (data && data.templates) || {};
+    const select = root.querySelector('#send-msg-type');
+    const show = () => {
+      root.querySelector('#send-preview').textContent = templates[select.value] || '';
+    };
+    select.addEventListener('change', show);
+    show();
+  });
+
   // Send reminder
   root.querySelector('#send-btn').addEventListener('click', async () => {
     const btn = root.querySelector('#send-btn');
@@ -331,12 +337,12 @@ export function renderCommunications(root) {
         user_id: getUserId(),
         channel: root.querySelector('#send-channel').value,
         message_type: root.querySelector('#send-msg-type').value,
-        recipient: root.querySelector('#send-recipient').value,
-        content: root.querySelector('#send-content').value
       };
       const sent = await postJSON('/api/communications/send-reminder', payload);
       if (!sent) return;
-      msgEl.innerHTML = `<div class="alert alert-success">✅ Queued (${escapeHtml(sent.provider || 'provider')}).</div>`;
+      msgEl.innerHTML = sent.sent
+        ? `<div class="alert alert-success">✅ Sent (${escapeHtml(sent.provider || 'provider')}).</div>`
+        : `<div class="alert alert-warning">Not sent: ${escapeHtml(sent.status || 'unknown')}.</div>`;
       loadKPI();
       loadTimeline();
     } catch (err) {

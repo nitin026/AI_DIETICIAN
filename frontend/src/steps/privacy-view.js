@@ -42,6 +42,25 @@ export function renderPrivacy(root) {
       <button type="button" class="btn btn-secondary" id="pwBtn">Change password</button>
     </div>
 
+    <div class="section-card" id="phoneCard">
+      <h3>📱 Mobile number for reminders</h3>
+      <div id="phoneStatus"><p class="text-muted">Loading…</p></div>
+      <div class="form-row form-row-3" style="align-items:end;">
+        <div class="form-group"><label for="phoneInput">Indian mobile number</label>
+          <input type="tel" id="phoneInput" inputmode="numeric" autocomplete="tel" placeholder="98123 45678" maxlength="16" /></div>
+        <div class="form-group"><label for="phoneChannel">Send the code by</label>
+          <select id="phoneChannel"><option value="sms">SMS</option><option value="whatsapp">WhatsApp</option></select></div>
+        <div class="form-group"><button type="button" class="btn btn-secondary" id="phoneSendBtn">Send code</button></div>
+      </div>
+      <div class="form-row form-row-2" id="phoneCodeRow" style="align-items:end;" hidden>
+        <div class="form-group"><label for="phoneCode">6-digit code</label>
+          <input type="text" id="phoneCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" /></div>
+        <div class="form-group"><button type="button" class="btn btn-primary" id="phoneVerifyBtn">Verify</button></div>
+      </div>
+      <p class="text-muted" style="font-size:0.85rem;">Reminders go only to this number, only while "Reminders" is on
+        above. Reply STOP to any reminder to end them.</p>
+    </div>
+
     <details class="section-card" id="clinicianCard">
       <summary><strong>👩‍⚕️ Are you a doctor or dietitian?</strong></summary>
       <div id="clinicianStatus" style="margin-top:0.5rem;"></div>
@@ -77,6 +96,42 @@ export function renderPrivacy(root) {
   loadConsents();
   loadTeam();
   loadClinicianStatus();
+  loadPhone();
+
+  async function loadPhone() {
+    const box = root.querySelector('#phoneStatus');
+    const info = await getJSON('/api/me/phone', { silent: true });
+    if (!info) { box.innerHTML = '<p class="text-muted">Could not be loaded.</p>'; return; }
+    box.innerHTML = info.verified
+      ? `<p>✅ Verified: <strong>${escapeHtml(info.phone)}</strong>
+           <button type="button" class="btn btn-sm btn-secondary" id="phoneRemoveBtn">Remove</button></p>
+         ${info.reminders_consent ? '' : '<div class="alert alert-info">Reminders are off in your choices above, so nothing will be sent.</div>'}`
+      : '<p class="text-muted">No verified number. Add one to get reminders on WhatsApp or SMS.</p>';
+    box.querySelector('#phoneRemoveBtn')?.addEventListener('click', async () => {
+      if (await deleteJSON('/api/me/phone')) { toast.success('Number removed.'); loadPhone(); }
+    });
+  }
+
+  root.querySelector('#phoneSendBtn').addEventListener('click', async () => {
+    const sent = await postJSON('/api/me/phone', {
+      phone: root.querySelector('#phoneInput').value.trim(),
+      channel: root.querySelector('#phoneChannel').value,
+    });
+    if (!sent) return;
+    root.querySelector('#phoneCodeRow').hidden = false;
+    // Development only: mock mode sends nothing, so the server returns the code.
+    if (sent.dev_code) root.querySelector('#phoneCode').value = sent.dev_code;
+    toast.info(sent.status === 'sent' ? `Code sent to ${sent.sent_to}.` : `The code could not be sent (${sent.status}).`);
+  });
+
+  root.querySelector('#phoneVerifyBtn').addEventListener('click', async () => {
+    const done = await postJSON('/api/me/phone/verify', { code: root.querySelector('#phoneCode').value.trim() });
+    if (done) {
+      toast.success('Number verified.');
+      root.querySelector('#phoneCodeRow').hidden = true;
+      loadPhone();
+    }
+  });
 
   async function loadTeam() {
     const body = root.querySelector('#teamBody');

@@ -39,6 +39,8 @@ os.environ.setdefault("ENABLE_DEMO_PERSONAS", "true")
 # The suite signs up hundreds of accounts from one address; the limits have
 # their own tests (tests/test_rate_limits.py), which switch them back on.
 os.environ.setdefault("RATE_LIMITS_ENABLED", "false")
+# No background reminder sends while tests run; tests call run_once directly.
+os.environ.setdefault("REMINDER_SCHEDULER_ENABLED", "false")
 
 
 @pytest.fixture(scope="session", autouse=True)
