@@ -22,6 +22,7 @@ from tenacity import (
     wait_exponential,
 )
 
+from backend.services import gemini_client
 from backend.services.langsmith_service import text_payload, trace_full_payloads, trace_run
 from backend.utils.validators import extract_json
 
@@ -114,7 +115,7 @@ def _get_gemini_key() -> str:
 
 
 def _get_gemini_model() -> str:
-    return os.environ.get("GEMINI_MODEL", "gemini-1.5-flash").strip()
+    return gemini_client.model()
 
 
 def _get_groq_model() -> str:
@@ -424,8 +425,8 @@ async def call_gemini(prompt: str, system: str = "", *, json_mode: bool = False)
 
     async with httpx.AsyncClient(timeout=_get_timeout()) as client:
         response = await client.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            params={"key": key},
+            gemini_client.url(model),
+            headers=gemini_client.headers(key),
             json=payload,
         )
         response.raise_for_status()
@@ -806,13 +807,10 @@ async def _stream_gemini(prompt: str, system: str, model: str) -> AsyncIterator[
     if system:
         payload["systemInstruction"] = {"parts": [{"text": system}]}
 
-    url = (
-        f"https://generativelanguage.googleapis.com/v1beta/models/"
-        f"{model}:streamGenerateContent"
-    )
+    url = gemini_client.url(model, "streamGenerateContent")
     async with httpx.AsyncClient(timeout=_get_timeout()) as client:
         async with client.stream(
-            "POST", url, params={"key": key, "alt": "sse"}, json=payload
+            "POST", url, params={"alt": "sse"}, headers=gemini_client.headers(key), json=payload
         ) as response:
             response.raise_for_status()
             async for line in response.aiter_lines():

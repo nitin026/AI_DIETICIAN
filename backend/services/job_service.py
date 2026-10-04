@@ -111,9 +111,16 @@ def submit(
         except asyncio.CancelledError:
             job.touch(status="cancelled", error="Job was cancelled by the client")
             raise
-        except Exception as exc:  # noqa: BLE001 - surfaced to the client verbatim
+        except Exception:  # noqa: BLE001 - logged in full, summarised for the client
+            # The exception text used to go to the client verbatim. Provider
+            # errors carry request URLs and response bodies, which is how an
+            # API key reached the browser. The client gets a reference it can
+            # quote; the detail stays in the server log.
             logger.exception(f"Job {job.id} ({kind}) failed")
-            job.touch(status="failed", error=f"{type(exc).__name__}: {exc}")
+            job.touch(
+                status="failed",
+                error=f"The server could not finish this request (reference {job.id[:8]}).",
+            )
 
     job.task = asyncio.create_task(runner(), name=f"job:{kind}:{job.id}")
     return job

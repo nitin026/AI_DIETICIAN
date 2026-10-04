@@ -10,6 +10,8 @@ from typing import Any
 
 import httpx
 from loguru import logger
+
+from backend.services import gemini_client
 from pydantic import BaseModel, Field
 
 from backend.utils.validators import extract_json
@@ -227,7 +229,7 @@ async def _extract_with_gemini(content: bytes, filename: str, content_type: str)
     if not key:
         raise ValueError("GEMINI_API_KEY is not configured")
 
-    model = os.environ.get("GEMINI_REPORT_MODEL", os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")).strip()
+    model = gemini_client.model("GEMINI_REPORT_MODEL")
     schema = {field: "number or null" for field in BiomarkerData.model_fields}
     prompt = (
         "Extract only these biomarkers from the attached clinical report. "
@@ -258,8 +260,8 @@ async def _extract_with_gemini(content: bytes, filename: str, content_type: str)
 
     async with httpx.AsyncClient(timeout=120) as client:
         response = await client.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            params={"key": key},
+            gemini_client.url(model),
+            headers=gemini_client.headers(key),
             json=payload,
         )
         response.raise_for_status()

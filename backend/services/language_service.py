@@ -8,6 +8,8 @@ from typing import Any
 import httpx
 from loguru import logger
 
+from backend.services import gemini_client
+
 from backend.services import llm_service
 from backend.utils.validators import extract_json
 
@@ -204,7 +206,7 @@ async def _transcribe_with_gemini(
     key = os.environ.get("GEMINI_API_KEY", "").strip()
     if not key:
         raise ValueError("GEMINI_API_KEY is not configured")
-    model = os.environ.get("GEMINI_VOICE_MODEL", os.environ.get("GEMINI_MODEL", "gemini-2.5-flash"))
+    model = gemini_client.model("GEMINI_VOICE_MODEL")
     prompt = (
         "Transcribe this audio accurately. For Hindi, use Devanagari script. For Hinglish, keep natural "
         "Roman Hindi mixed with English medical words. Return JSON: {\"transcript\":\"...\"}."
@@ -230,8 +232,8 @@ async def _transcribe_with_gemini(
     }
     async with httpx.AsyncClient(timeout=120) as client:
         response = await client.post(
-            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            params={"key": key},
+            gemini_client.url(model),
+            headers=gemini_client.headers(key),
             json=payload,
         )
         response.raise_for_status()

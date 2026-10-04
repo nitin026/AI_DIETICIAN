@@ -17,6 +17,8 @@ from typing import Any
 import httpx
 from loguru import logger
 
+from backend.services import gemini_client
+
 
 def _mime_type(filename: str, content_type: str | None = None) -> str:
     if content_type:
@@ -172,7 +174,7 @@ async def analyze_chat_upload(content: bytes, filename: str, content_type: str |
         logger.info("GEMINI_API_KEY absent; running heuristic Indian food plate analysis.")
         return _heuristic_plate_analysis(filename)
 
-    model = os.environ.get("GEMINI_VISION_MODEL", os.environ.get("GEMINI_MODEL", "gemini-1.5-flash")).strip()
+    model = gemini_client.model("GEMINI_VISION_MODEL")
     prompt = (
         "You are an expert Indian Clinical Dietitian and AI Vision Nutritionist. "
         "Examine the attached image (meal plate, snack, packaged food label, or clinical report).\n"
@@ -219,8 +221,8 @@ async def analyze_chat_upload(content: bytes, filename: str, content_type: str |
     try:
         async with httpx.AsyncClient(timeout=30) as client:
             response = await client.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                params={"key": key},
+                gemini_client.url(model),
+                headers=gemini_client.headers(key),
                 json=payload,
             )
             response.raise_for_status()
