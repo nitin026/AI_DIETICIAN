@@ -1,0 +1,1356 @@
+[
+ {
+  "id": "roti",
+  "name": "Roti / phulka",
+  "aliases": [
+   "roti",
+   "rotis",
+   "chapati",
+   "chapathi",
+   "phulka",
+   "fulka",
+   "rotli",
+   "रोटी",
+   "चपाती",
+   "फुलका"
+  ],
+  "serving": "1 medium (30 g atta)",
+  "region": "pan_indian",
+  "ingredients": {
+   "atta": 30
+  }
+ },
+ {
+  "id": "plain_paratha",
+  "name": "Plain paratha",
+  "aliases": [
+   "paratha",
+   "parantha",
+   "parotta",
+   "पराठा",
+   "परांठा"
+  ],
+  "serving": "1 paratha",
+  "region": "pan_indian",
+  "ingredients": {
+   "atta": 40,
+   "oil": 5
+  }
+ },
+ {
+  "id": "aloo_paratha",
+  "name": "Aloo paratha",
+  "aliases": [
+   "aloo paratha",
+   "alu paratha",
+   "आलू पराठा"
+  ],
+  "serving": "1 paratha",
+  "region": "north",
+  "ingredients": {
+   "atta": 50,
+   "potato": 60,
+   "oil": 7
+  }
+ },
+ {
+  "id": "thepla",
+  "name": "Methi thepla",
+  "aliases": [
+   "thepla",
+   "methi thepla"
+  ],
+  "serving": "1 thepla",
+  "region": "west",
+  "ingredients": {
+   "atta": 30,
+   "besan": 5,
+   "methi": 10,
+   "oil": 4
+  }
+ },
+ {
+  "id": "puri",
+  "name": "Puri",
+  "aliases": [
+   "puri",
+   "poori",
+   "पूरी"
+  ],
+  "serving": "1 puri",
+  "region": "pan_indian",
+  "ingredients": {
+   "atta": 20,
+   "oil": 6
+  }
+ },
+ {
+  "id": "jowar_bhakri",
+  "name": "Jowar bhakri / roti",
+  "aliases": [
+   "bhakri",
+   "jowar roti",
+   "jowar bhakri",
+   "jolada rotti"
+  ],
+  "serving": "1 bhakri",
+  "region": "west",
+  "ingredients": {
+   "jowar": 35
+  }
+ },
+ {
+  "id": "bajra_roti",
+  "name": "Bajra roti",
+  "aliases": [
+   "bajra roti",
+   "bajre ki roti",
+   "bajra rotla"
+  ],
+  "serving": "1 roti",
+  "region": "north",
+  "ingredients": {
+   "bajra": 35
+  }
+ },
+ {
+  "id": "ragi_roti",
+  "name": "Ragi roti / mudde",
+  "aliases": [
+   "ragi roti",
+   "ragi mudde",
+   "nachni bhakri"
+  ],
+  "serving": "1 roti",
+  "region": "south",
+  "ingredients": {
+   "ragi": 35
+  }
+ },
+ {
+  "id": "makki_roti",
+  "name": "Makki roti",
+  "aliases": [
+   "makki ki roti",
+   "makki roti"
+  ],
+  "serving": "1 roti",
+  "region": "north",
+  "ingredients": {
+   "maize flour": 40,
+   "ghee": 3
+  }
+ },
+ {
+  "id": "naan",
+  "name": "Naan",
+  "aliases": [
+   "naan",
+   "nan"
+  ],
+  "serving": "1 naan",
+  "region": "pan_indian",
+  "ingredients": {
+   "maida": 70,
+   "curd": 10,
+   "oil": 5
+  }
+ },
+ {
+  "id": "rice",
+  "name": "Steamed rice",
+  "aliases": [
+   "rice",
+   "chawal",
+   "plain rice",
+   "steamed rice",
+   "bhaat",
+   "bhat",
+   "annam",
+   "saadam",
+   "चावल",
+   "भात"
+  ],
+  "serving": "1 katori cooked (50 g raw)",
+  "region": "pan_indian",
+  "ingredients": {
+   "rice": 50
+  }
+ },
+ {
+  "id": "jeera_rice",
+  "name": "Jeera rice",
+  "aliases": [
+   "jeera rice"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "rice": 50,
+   "oil": 4,
+   "cumin": 1
+  }
+ },
+ {
+  "id": "veg_pulao",
+  "name": "Vegetable pulao",
+  "aliases": [
+   "pulao",
+   "veg pulao",
+   "pulav"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "rice": 50,
+   "mixed vegetables": 40,
+   "oil": 5
+  }
+ },
+ {
+  "id": "veg_biryani",
+  "name": "Vegetable biryani",
+  "aliases": [
+   "veg biryani",
+   "vegetable biryani"
+  ],
+  "serving": "1 plate",
+  "region": "pan_indian",
+  "ingredients": {
+   "rice": 80,
+   "mixed vegetables": 60,
+   "oil": 10,
+   "curd": 20
+  }
+ },
+ {
+  "id": "chicken_biryani",
+  "name": "Chicken biryani",
+  "aliases": [
+   "chicken biryani",
+   "biryani"
+  ],
+  "serving": "1 plate",
+  "region": "pan_indian",
+  "ingredients": {
+   "rice": 80,
+   "chicken": 100,
+   "oil": 12,
+   "curd": 20,
+   "onion": 30
+  }
+ },
+ {
+  "id": "khichdi",
+  "name": "Moong dal khichdi",
+  "aliases": [
+   "khichdi",
+   "khichri",
+   "khichadi",
+   "खिचड़ी",
+   "खिचडी"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "rice": 30,
+   "moong dal": 20,
+   "ghee": 4
+  }
+ },
+ {
+  "id": "curd_rice",
+  "name": "Curd rice",
+  "aliases": [
+   "curd rice",
+   "dahi chawal",
+   "thayir sadam"
+  ],
+  "serving": "1 katori",
+  "region": "south",
+  "ingredients": {
+   "rice": 40,
+   "curd": 100
+  }
+ },
+ {
+  "id": "lemon_rice",
+  "name": "Lemon rice",
+  "aliases": [
+   "lemon rice",
+   "chitranna"
+  ],
+  "serving": "1 katori",
+  "region": "south",
+  "ingredients": {
+   "rice": 50,
+   "peanut": 8,
+   "oil": 5
+  }
+ },
+ {
+  "id": "poha",
+  "name": "Poha",
+  "aliases": [
+   "poha",
+   "pohe",
+   "aval",
+   "पोहा"
+  ],
+  "serving": "1 plate",
+  "region": "west",
+  "ingredients": {
+   "poha": 50,
+   "peanut": 8,
+   "onion": 25,
+   "oil": 6
+  }
+ },
+ {
+  "id": "upma",
+  "name": "Upma",
+  "aliases": [
+   "upma",
+   "uppittu",
+   "उपमा"
+  ],
+  "serving": "1 katori",
+  "region": "south",
+  "ingredients": {
+   "rava": 45,
+   "onion": 15,
+   "oil": 6,
+   "mixed vegetables": 25
+  }
+ },
+ {
+  "id": "idli",
+  "name": "Idli",
+  "aliases": [
+   "idli",
+   "idly",
+   "इडली"
+  ],
+  "serving": "1 idli",
+  "region": "south",
+  "ingredients": {
+   "rice": 22,
+   "urad dal": 7
+  }
+ },
+ {
+  "id": "dosa",
+  "name": "Plain dosa",
+  "aliases": [
+   "dosa",
+   "dosai",
+   "plain dosa",
+   "डोसा"
+  ],
+  "serving": "1 dosa",
+  "region": "south",
+  "ingredients": {
+   "rice": 45,
+   "urad dal": 15,
+   "oil": 5
+  }
+ },
+ {
+  "id": "masala_dosa",
+  "name": "Masala dosa",
+  "aliases": [
+   "masala dosa"
+  ],
+  "serving": "1 dosa",
+  "region": "south",
+  "ingredients": {
+   "rice": 45,
+   "urad dal": 15,
+   "potato": 60,
+   "oil": 8
+  }
+ },
+ {
+  "id": "uttapam",
+  "name": "Uttapam",
+  "aliases": [
+   "uttapam",
+   "uthappam"
+  ],
+  "serving": "1 uttapam",
+  "region": "south",
+  "ingredients": {
+   "rice": 45,
+   "urad dal": 15,
+   "onion": 20,
+   "tomato": 15,
+   "oil": 5
+  }
+ },
+ {
+  "id": "pesarattu",
+  "name": "Pesarattu",
+  "aliases": [
+   "pesarattu"
+  ],
+  "serving": "1 pesarattu",
+  "region": "south",
+  "ingredients": {
+   "whole moong": 40,
+   "oil": 4
+  }
+ },
+ {
+  "id": "medu_vada",
+  "name": "Medu vada",
+  "aliases": [
+   "vada",
+   "medu vada",
+   "uddina vada"
+  ],
+  "serving": "1 vada",
+  "region": "south",
+  "ingredients": {
+   "urad dal": 25,
+   "oil": 6
+  }
+ },
+ {
+  "id": "dhokla",
+  "name": "Dhokla",
+  "aliases": [
+   "dhokla",
+   "khaman"
+  ],
+  "serving": "2 pieces",
+  "region": "west",
+  "ingredients": {
+   "besan": 30,
+   "oil": 3,
+   "sugar": 2
+  }
+ },
+ {
+  "id": "besan_chilla",
+  "name": "Besan chilla",
+  "aliases": [
+   "besan chilla",
+   "chilla",
+   "cheela",
+   "besan cheela"
+  ],
+  "serving": "1 chilla",
+  "region": "pan_indian",
+  "ingredients": {
+   "besan": 35,
+   "onion": 15,
+   "oil": 4
+  }
+ },
+ {
+  "id": "moong_chilla",
+  "name": "Moong dal chilla",
+  "aliases": [
+   "moong chilla",
+   "moong dal chilla",
+   "moong cheela"
+  ],
+  "serving": "1 chilla",
+  "region": "pan_indian",
+  "ingredients": {
+   "moong dal": 35,
+   "oil": 4
+  }
+ },
+ {
+  "id": "dal",
+  "name": "Toor dal / dal tadka",
+  "aliases": [
+   "dal",
+   "daal",
+   "dhal",
+   "toor dal",
+   "arhar dal",
+   "dal tadka",
+   "dal fry",
+   "paruppu",
+   "pappu",
+   "varan",
+   "दाल",
+   "अरहर दाल",
+   "तूर दाल"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "toor dal": 30,
+   "oil": 4,
+   "tomato": 15
+  }
+ },
+ {
+  "id": "moong_dal",
+  "name": "Moong dal",
+  "aliases": [
+   "moong dal",
+   "yellow dal",
+   "mung dal",
+   "मूंग दाल"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "moong dal": 30,
+   "ghee": 3
+  }
+ },
+ {
+  "id": "masoor_dal",
+  "name": "Masoor dal",
+  "aliases": [
+   "masoor dal",
+   "masoor"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "masoor dal": 30,
+   "oil": 4
+  }
+ },
+ {
+  "id": "dal_makhani",
+  "name": "Dal makhani",
+  "aliases": [
+   "dal makhani",
+   "maa ki dal"
+  ],
+  "serving": "1 katori",
+  "region": "north",
+  "ingredients": {
+   "whole urad": 30,
+   "rajma": 5,
+   "butter": 10
+  }
+ },
+ {
+  "id": "rajma",
+  "name": "Rajma curry",
+  "aliases": [
+   "rajma",
+   "rajmah",
+   "राजमा"
+  ],
+  "serving": "1 katori",
+  "region": "north",
+  "ingredients": {
+   "rajma": 35,
+   "onion": 20,
+   "tomato": 30,
+   "oil": 5
+  }
+ },
+ {
+  "id": "chole",
+  "name": "Chole",
+  "aliases": [
+   "chole",
+   "chana masala",
+   "chhole",
+   "kabuli chana",
+   "छोले"
+  ],
+  "serving": "1 katori",
+  "region": "north",
+  "ingredients": {
+   "chickpea": 40,
+   "onion": 20,
+   "tomato": 30,
+   "oil": 6
+  }
+ },
+ {
+  "id": "sambar",
+  "name": "Sambar",
+  "aliases": [
+   "sambar",
+   "sambhar",
+   "kuzhambu",
+   "सांबर"
+  ],
+  "serving": "1 katori",
+  "region": "south",
+  "ingredients": {
+   "toor dal": 20,
+   "mixed vegetables": 50,
+   "tamarind": 3,
+   "oil": 3
+  }
+ },
+ {
+  "id": "rasam",
+  "name": "Rasam",
+  "aliases": [
+   "rasam",
+   "saaru",
+   "charu"
+  ],
+  "serving": "1 katori",
+  "region": "south",
+  "ingredients": {
+   "toor dal": 8,
+   "tomato": 40,
+   "tamarind": 3,
+   "oil": 2
+  }
+ },
+ {
+  "id": "kadhi",
+  "name": "Kadhi",
+  "aliases": [
+   "kadhi",
+   "kadi",
+   "majjige huli",
+   "कढ़ी",
+   "कढी"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "besan": 15,
+   "curd": 100,
+   "oil": 4
+  }
+ },
+ {
+  "id": "palak_paneer",
+  "name": "Palak paneer",
+  "aliases": [
+   "palak paneer",
+   "पालक पनीर"
+  ],
+  "serving": "1 katori",
+  "region": "north",
+  "ingredients": {
+   "spinach": 150,
+   "paneer": 50,
+   "oil": 7
+  }
+ },
+ {
+  "id": "paneer_butter_masala",
+  "name": "Paneer butter masala",
+  "aliases": [
+   "paneer butter masala",
+   "paneer makhani",
+   "shahi paneer"
+  ],
+  "serving": "1 katori",
+  "region": "north",
+  "ingredients": {
+   "paneer": 70,
+   "tomato": 60,
+   "butter": 10,
+   "oil": 4
+  }
+ },
+ {
+  "id": "paneer_bhurji",
+  "name": "Paneer bhurji",
+  "aliases": [
+   "paneer bhurji"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "paneer": 80,
+   "onion": 30,
+   "tomato": 30,
+   "oil": 6
+  }
+ },
+ {
+  "id": "mixed_veg",
+  "name": "Mixed vegetable sabzi",
+  "aliases": [
+   "sabzi",
+   "subzi",
+   "mixed veg",
+   "mix veg",
+   "poriyal",
+   "thoran",
+   "palya",
+   "सब्ज़ी",
+   "सब्जी"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "mixed vegetables": 150,
+   "oil": 6
+  }
+ },
+ {
+  "id": "aloo_sabzi",
+  "name": "Aloo sabzi",
+  "aliases": [
+   "aloo sabzi",
+   "aloo ki sabzi",
+   "potato sabzi",
+   "batata bhaji",
+   "jeera aloo",
+   "आलू की सब्जी",
+   "आलू सब्जी"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "potato": 120,
+   "oil": 6
+  }
+ },
+ {
+  "id": "bhindi",
+  "name": "Bhindi sabzi",
+  "aliases": [
+   "bhindi",
+   "bhindi masala",
+   "okra fry",
+   "bhendi",
+   "भिंडी"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "bhindi": 150,
+   "oil": 7,
+   "onion": 20
+  }
+ },
+ {
+  "id": "baingan_bharta",
+  "name": "Baingan bharta",
+  "aliases": [
+   "baingan bharta",
+   "bharta",
+   "vangyache bharit"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "brinjal": 150,
+   "onion": 20,
+   "oil": 6
+  }
+ },
+ {
+  "id": "lauki",
+  "name": "Lauki sabzi",
+  "aliases": [
+   "lauki",
+   "lauki sabzi",
+   "ghiya",
+   "doodhi"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "lauki": 150,
+   "oil": 5
+  }
+ },
+ {
+  "id": "cabbage",
+  "name": "Cabbage sabzi",
+  "aliases": [
+   "cabbage sabzi",
+   "patta gobi",
+   "cabbage poriyal"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "cabbage": 150,
+   "oil": 5
+  }
+ },
+ {
+  "id": "gobi",
+  "name": "Aloo gobi / gobi sabzi",
+  "aliases": [
+   "gobi",
+   "aloo gobi",
+   "gobi sabzi",
+   "cauliflower sabzi"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "cauliflower": 130,
+   "potato": 30,
+   "oil": 6
+  }
+ },
+ {
+  "id": "saag",
+  "name": "Sarson ka saag",
+  "aliases": [
+   "sarson ka saag",
+   "saag"
+  ],
+  "serving": "1 katori",
+  "region": "north",
+  "ingredients": {
+   "mustard greens": 150,
+   "ghee": 8
+  }
+ },
+ {
+  "id": "egg_curry",
+  "name": "Egg curry",
+  "aliases": [
+   "egg curry",
+   "anda curry"
+  ],
+  "serving": "1 katori (2 eggs)",
+  "region": "pan_indian",
+  "ingredients": {
+   "egg": 100,
+   "onion": 30,
+   "tomato": 30,
+   "oil": 7
+  }
+ },
+ {
+  "id": "boiled_egg",
+  "name": "Boiled egg",
+  "aliases": [
+   "boiled egg",
+   "egg",
+   "eggs",
+   "anda",
+   "ande",
+   "अंडा",
+   "अंडे"
+  ],
+  "serving": "1 egg",
+  "region": "pan_indian",
+  "ingredients": {
+   "egg": 50
+  }
+ },
+ {
+  "id": "omelette",
+  "name": "Omelette",
+  "aliases": [
+   "omelette",
+   "omelet",
+   "anda bhurji",
+   "egg bhurji",
+   "ऑमलेट"
+  ],
+  "serving": "2 eggs",
+  "region": "pan_indian",
+  "ingredients": {
+   "egg": 100,
+   "onion": 15,
+   "oil": 5
+  }
+ },
+ {
+  "id": "chicken_curry",
+  "name": "Chicken curry",
+  "aliases": [
+   "chicken curry",
+   "chicken",
+   "murgh curry",
+   "kozhi curry",
+   "चिकन"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "chicken": 100,
+   "onion": 30,
+   "tomato": 30,
+   "oil": 8
+  }
+ },
+ {
+  "id": "fish_curry",
+  "name": "Fish curry",
+  "aliases": [
+   "fish curry",
+   "machli",
+   "macher jhol",
+   "meen curry",
+   "fish",
+   "मछली"
+  ],
+  "serving": "1 piece with gravy",
+  "region": "pan_indian",
+  "ingredients": {
+   "fish": 100,
+   "tomato": 20,
+   "oil": 8
+  }
+ },
+ {
+  "id": "mutton_curry",
+  "name": "Mutton curry",
+  "aliases": [
+   "mutton curry",
+   "mutton",
+   "gosht"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "mutton": 100,
+   "onion": 30,
+   "oil": 10
+  }
+ },
+ {
+  "id": "curd",
+  "name": "Curd / dahi",
+  "aliases": [
+   "curd",
+   "dahi",
+   "yogurt",
+   "mosaru",
+   "thayir",
+   "दही"
+  ],
+  "serving": "1 katori (150 g)",
+  "region": "pan_indian",
+  "ingredients": {
+   "curd": 150
+  }
+ },
+ {
+  "id": "raita",
+  "name": "Raita",
+  "aliases": [
+   "raita",
+   "pachadi",
+   "रायता"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "curd": 120,
+   "cucumber": 30
+  }
+ },
+ {
+  "id": "chaas",
+  "name": "Buttermilk / chaas",
+  "aliases": [
+   "chaas",
+   "buttermilk",
+   "mattha",
+   "majjige",
+   "moru",
+   "छाछ",
+   "मट्ठा"
+  ],
+  "serving": "1 glass",
+  "region": "pan_indian",
+  "ingredients": {
+   "buttermilk": 250
+  }
+ },
+ {
+  "id": "milk",
+  "name": "Milk",
+  "aliases": [
+   "milk",
+   "doodh",
+   "दूध"
+  ],
+  "serving": "1 glass (200 ml)",
+  "region": "pan_indian",
+  "ingredients": {
+   "milk": 200
+  }
+ },
+ {
+  "id": "tea",
+  "name": "Tea with milk and sugar",
+  "aliases": [
+   "chai",
+   "tea",
+   "cutting chai",
+   "चाय"
+  ],
+  "serving": "1 cup",
+  "region": "pan_indian",
+  "ingredients": {
+   "milk": 50,
+   "sugar": 8
+  }
+ },
+ {
+  "id": "coffee",
+  "name": "Filter coffee",
+  "aliases": [
+   "coffee",
+   "filter coffee",
+   "kaapi"
+  ],
+  "serving": "1 cup",
+  "region": "south",
+  "ingredients": {
+   "milk": 80,
+   "sugar": 8
+  }
+ },
+ {
+  "id": "banana",
+  "name": "Banana",
+  "aliases": [
+   "banana",
+   "kela",
+   "केला"
+  ],
+  "serving": "1 medium",
+  "region": "pan_indian",
+  "ingredients": {
+   "banana": 100
+  }
+ },
+ {
+  "id": "apple",
+  "name": "Apple",
+  "aliases": [
+   "apple",
+   "seb",
+   "सेब"
+  ],
+  "serving": "1 medium",
+  "region": "pan_indian",
+  "ingredients": {
+   "apple": 150
+  }
+ },
+ {
+  "id": "mango",
+  "name": "Mango",
+  "aliases": [
+   "mango",
+   "aam"
+  ],
+  "serving": "1 cup",
+  "region": "pan_indian",
+  "ingredients": {
+   "mango": 150
+  }
+ },
+ {
+  "id": "guava",
+  "name": "Guava",
+  "aliases": [
+   "guava",
+   "amrood",
+   "peru"
+  ],
+  "serving": "1 medium",
+  "region": "pan_indian",
+  "ingredients": {
+   "guava": 100
+  }
+ },
+ {
+  "id": "papaya",
+  "name": "Papaya",
+  "aliases": [
+   "papaya",
+   "papita"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "papaya": 150
+  }
+ },
+ {
+  "id": "orange",
+  "name": "Orange / mosambi",
+  "aliases": [
+   "orange",
+   "santra",
+   "mosambi",
+   "sweet lime"
+  ],
+  "serving": "1 medium",
+  "region": "pan_indian",
+  "ingredients": {
+   "orange": 130
+  }
+ },
+ {
+  "id": "sprouts_chaat",
+  "name": "Sprouts chaat",
+  "aliases": [
+   "sprouts",
+   "sprouts chaat",
+   "moong sprouts",
+   "अंकुरित",
+   "स्प्राउट्स"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "sprouts": 100,
+   "onion": 15,
+   "tomato": 15,
+   "lemon": 3
+  }
+ },
+ {
+  "id": "roasted_chana",
+  "name": "Roasted chana",
+  "aliases": [
+   "roasted chana",
+   "bhuna chana",
+   "chana"
+  ],
+  "serving": "1 handful (30 g)",
+  "region": "pan_indian",
+  "ingredients": {
+   "chickpea": 30
+  }
+ },
+ {
+  "id": "makhana",
+  "name": "Roasted makhana",
+  "aliases": [
+   "makhana",
+   "phool makhana",
+   "fox nuts",
+   "मखाना"
+  ],
+  "serving": "1 katori (20 g)",
+  "region": "pan_indian",
+  "ingredients": {
+   "makhana": 20,
+   "ghee": 2
+  }
+ },
+ {
+  "id": "peanuts",
+  "name": "Peanuts",
+  "aliases": [
+   "peanuts",
+   "peanut",
+   "moongphali",
+   "groundnuts",
+   "shengdana",
+   "मूंगफली"
+  ],
+  "serving": "1 handful (30 g)",
+  "region": "pan_indian",
+  "ingredients": {
+   "peanut": 30
+  }
+ },
+ {
+  "id": "samosa",
+  "name": "Samosa",
+  "aliases": [
+   "samosa",
+   "समोसा"
+  ],
+  "serving": "1 samosa",
+  "region": "pan_indian",
+  "ingredients": {
+   "maida": 30,
+   "potato": 60,
+   "oil": 12
+  }
+ },
+ {
+  "id": "pakora",
+  "name": "Pakora / bhajiya",
+  "aliases": [
+   "pakora",
+   "pakoda",
+   "bhajiya",
+   "bhaji",
+   "पकौड़ा",
+   "पकोड़े"
+  ],
+  "serving": "1 plate (6)",
+  "region": "pan_indian",
+  "ingredients": {
+   "besan": 40,
+   "onion": 40,
+   "oil": 15
+  }
+ },
+ {
+  "id": "vada_pav",
+  "name": "Vada pav",
+  "aliases": [
+   "vada pav",
+   "wada pav"
+  ],
+  "serving": "1 vada pav",
+  "region": "west",
+  "ingredients": {
+   "bread": 50,
+   "potato": 70,
+   "besan": 15,
+   "oil": 12
+  }
+ },
+ {
+  "id": "pav_bhaji",
+  "name": "Pav bhaji",
+  "aliases": [
+   "pav bhaji"
+  ],
+  "serving": "1 plate (2 pav)",
+  "region": "west",
+  "ingredients": {
+   "bread": 80,
+   "potato": 80,
+   "mixed vegetables": 80,
+   "butter": 10
+  }
+ },
+ {
+  "id": "sabudana_khichdi",
+  "name": "Sabudana khichdi",
+  "aliases": [
+   "sabudana khichdi",
+   "sabudana",
+   "साबूदाना खिचड़ी",
+   "साबूदाना"
+  ],
+  "serving": "1 plate",
+  "region": "west",
+  "ingredients": {
+   "sabudana": 60,
+   "peanut": 20,
+   "potato": 50,
+   "ghee": 8
+  }
+ },
+ {
+  "id": "gulab_jamun",
+  "name": "Gulab jamun",
+  "aliases": [
+   "gulab jamun"
+  ],
+  "serving": "1 piece",
+  "region": "pan_indian",
+  "ingredients": {
+   "khoa": 15,
+   "maida": 5,
+   "sugar": 15,
+   "oil": 5
+  }
+ },
+ {
+  "id": "jalebi",
+  "name": "Jalebi",
+  "aliases": [
+   "jalebi",
+   "जलेबी"
+  ],
+  "serving": "2 pieces",
+  "region": "pan_indian",
+  "ingredients": {
+   "maida": 20,
+   "sugar": 25,
+   "oil": 8
+  }
+ },
+ {
+  "id": "kheer",
+  "name": "Kheer / payasam",
+  "aliases": [
+   "kheer",
+   "payasam",
+   "payesh",
+   "खीर"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "milk": 150,
+   "rice": 15,
+   "sugar": 15
+  }
+ },
+ {
+  "id": "suji_halwa",
+  "name": "Suji halwa / sheera",
+  "aliases": [
+   "halwa",
+   "suji halwa",
+   "sheera",
+   "kesari"
+  ],
+  "serving": "1 katori",
+  "region": "pan_indian",
+  "ingredients": {
+   "rava": 30,
+   "ghee": 10,
+   "sugar": 20
+  }
+ },
+ {
+  "id": "besan_laddoo",
+  "name": "Besan laddoo",
+  "aliases": [
+   "laddoo",
+   "ladoo",
+   "laddu",
+   "besan laddoo",
+   "लड्डू"
+  ],
+  "serving": "1 laddoo",
+  "region": "pan_indian",
+  "ingredients": {
+   "besan": 15,
+   "ghee": 8,
+   "sugar": 12
+  }
+ },
+ {
+  "id": "coconut_chutney",
+  "name": "Coconut chutney",
+  "aliases": [
+   "coconut chutney",
+   "chutney",
+   "nariyal chutney",
+   "chatni"
+  ],
+  "serving": "2 tablespoons",
+  "region": "south",
+  "ingredients": {
+   "coconut": 20,
+   "chickpea": 5
+  }
+ },
+ {
+  "id": "green_chutney",
+  "name": "Green (mint-coriander) chutney",
+  "aliases": [
+   "green chutney",
+   "hari chutney",
+   "pudina chutney",
+   "dhaniya chutney"
+  ],
+  "serving": "1 tablespoon",
+  "region": "pan_indian",
+  "ingredients": {
+   "coriander": 10,
+   "mint": 5,
+   "lemon": 2
+  }
+ }
+]

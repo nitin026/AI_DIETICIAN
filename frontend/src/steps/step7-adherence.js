@@ -4,6 +4,7 @@ import { state } from '../state.js';
 import { t, getUILanguage } from '../i18n.js';
 import { emptyState, errorState, busyButton, skeleton, sectionHeader, formatDate, chartTheme, PLOTLY_CONFIG, todayIST, isoDateIST } from '../ui.js';
 import { attachVoiceInput } from '../voice-input.js';
+import { renderFoodLogCard } from '../food-log-card.js';
 
 const MEALS = [
   { key: 'breakfast',         icon: '🌅', labelKey: 'meal.breakfast' },
@@ -30,6 +31,8 @@ export function renderAdherence(root) {
   root.innerHTML = `
     <h2 class="step-header">📅 ${escapeHtml(t('adh.title'))}</h2>
     <p class="step-description">${escapeHtml(t('adh.description'))}</p>
+
+    <div id="foodLogHost"></div>
 
     <div class="section-card">
       ${sectionHeader('📝', t('adh.logToday'),
@@ -122,6 +125,7 @@ export function renderAdherence(root) {
   `;
 
   attachVoiceInput(root.querySelector('#adhNotes'));
+  renderFoodLogCard(root.querySelector('#foodLogHost'), { onLogged: () => loadHistory() });
 
   /* ── Segmented pickers ─────────────────────────────────────────── */
 

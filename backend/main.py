@@ -46,6 +46,7 @@ from backend.routers import (
     metabolic_router,
     demo_router,
     profile_router,
+    food_log_router,
 )
 
 configure_logger()
@@ -166,6 +167,7 @@ app.include_router(observability_router.router, prefix="/api/observability", tag
 app.include_router(metabolic_router.router, prefix="/api/metabolic", tags=["Metabolic Intelligence"])
 app.include_router(demo_router.router, prefix="/api/demo", tags=["Investor Demo"])
 app.include_router(profile_router.router, prefix="/api/profile", tags=["Profile"])
+app.include_router(food_log_router.router, prefix="/api/food", tags=["Food log"])
 
 # ── Global exception handler ────────────────────────────────────────────────
 @app.exception_handler(Exception)
