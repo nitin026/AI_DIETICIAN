@@ -3,14 +3,17 @@ import { state } from '../state.js';
 import { goToStep } from '../main.js';
 import { t } from '../i18n.js';
 import { showSkeleton, emptyState, errorState, chartTheme, PLOTLY_CONFIG } from '../ui.js';
+import { renderTrendsCard } from '../trends-card.js';
 
 export function renderInsights(root) {
   root.innerHTML = `
     <h2 class="step-header">📊 ${escapeHtml(t('insights.title'))}</h2>
     <p class="step-description">${escapeHtml(t('insights.description'))}</p>
+    <div id="insights-trends"></div>
     <div id="insights-loading"></div>
     <div id="insights-content" style="display:none;"></div>
   `;
+  renderTrendsCard(root.querySelector('#insights-trends'));
 
   if (!state.healthProfile) {
     root.querySelector('#insights-loading').innerHTML = emptyState({

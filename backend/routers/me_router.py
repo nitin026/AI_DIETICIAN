@@ -22,7 +22,7 @@ from backend.models.db_models import (
     AdherenceLog, CareTeam, ChatMessage, ClinicMembership, CommunicationMessage, Consent,
     MealFeedback, Observation, Profile, Reminder, User,
 )
-from backend.services import audit_service, care_team, consent_service
+from backend.services import audit_service, care_team, consent_service, observation_service
 from backend.services.auth_service import hash_password, verify_password
 from backend.services.database import get_db
 from backend.services.rate_limit import client_key
@@ -81,8 +81,7 @@ async def export_my_data(request: Request, user_id: str = Depends(current_user_i
         for name in ("chat_messages", "meal_feedback", "adherence_logs", "reminders", "communication_messages")
     }
     observations = [
-        {"code": o.code, "name": o.name, "value": o.value, "unit": o.unit,
-         "effective_at": o.effective_at.isoformat(), "source": o.source}
+        observation_service.as_fhir(observation_service.to_view(o), f"Patient/{user_id}")
         for o in db.execute(select(Observation).where(Observation.user_id == user_id)).scalars()
     ]
     audit_service.record("data.export", actor_id=user_id, subject_user_id=user_id, ip=client_key(request))

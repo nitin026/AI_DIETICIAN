@@ -1,10 +1,10 @@
 // src/steps/step1-profile.js
-import { postFile, putJSON, escapeHtml, toast } from '../api.js';
+import { postFile, postJSON, putJSON, escapeHtml, toast } from '../api.js';
 import { state } from '../state.js';
 import { goToStep, renderWizardStepper } from '../main.js';
 import { t } from '../i18n.js';
 import { attachVoiceInput, renderVoiceLanguagePicker } from '../voice-input.js';
-import { busyButton, errorState } from '../ui.js';
+import { busyButton, errorState, todayIST } from '../ui.js';
 
 const BIOMARKER_LABELS = {
   fbs: 'Fasting glucose (mg/dL)', hba1c: 'HbA1c (%)', hemoglobin: 'Haemoglobin (g/dL)',
@@ -312,7 +312,25 @@ export function renderProfile(root) {
             Values read automatically from your report. Check them against the
             original — extraction is not perfect, and only your doctor can
             interpret them.
-          </p>`;
+          </p>
+          <div class="form-row form-row-2" style="align-items:end;">
+            <div class="form-group"><label for="reportDate">Date of the test</label>
+              <input type="date" id="reportDate" max="${todayIST()}" value="${todayIST()}" /></div>
+            <div class="form-group"><button type="button" class="btn btn-secondary" id="saveReportValuesBtn">
+              I have checked these — save to my record</button></div>
+          </div>`;
+        // Stored only on confirmation, dated to the test, so trends are real.
+        document.getElementById('saveReportValuesBtn').addEventListener('click', async (ev) => {
+          const saved = await postJSON('/api/observations', {
+            source: 'report',
+            effective_date: document.getElementById('reportDate').value || null,
+            values: Object.fromEntries(rows),
+          });
+          if (saved) {
+            toast.success(`${saved.stored.length} results saved. See them in Insights.`);
+            ev.target.disabled = true;
+          }
+        });
       }
 
       const findings = resp.findings || [];

@@ -49,7 +49,15 @@ def build_patient_dashboard(user_id: str) -> dict[str, Any]:
         "timeline": communications[-30:],
         "latest_adherence": adherence_records[-10:],
         "latest_feedback": feedback_records[-10:],
+        # The latest measured values (HbA1c, eGFR, weight...) with their dates.
+        "latest_measurements": _latest_measurements(user_id),
     }
+
+
+def _latest_measurements(user_id: str) -> dict[str, Any]:
+    from backend.services.observation_service import latest_values
+
+    return latest_values(user_id)
 
 
 def build_clinic_overview(user_ids: list[str] | None = None,

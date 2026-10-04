@@ -71,4 +71,14 @@ async def put_profile(update: ProfileUpdate, user_id: str = Depends(current_user
     if update.preference_profile is not None:
         record["preference_profile"] = update.preference_profile.model_dump(mode="json")
     storage.upsert_profile(user_id, record)
+    # Keep the history: weight, waist and entered lab values become dated
+    # observations whenever they change (services/observation_service.py).
+    from backend.services import observation_service
+
+    hp = update.health_profile
+    measured = {"weight": hp.weight_kg, "waist": hp.waist_cm}
+    if hp.labs is not None:
+        for field, key in observation_service.PROFILE_LAB_KEYS.items():
+            measured[key] = getattr(hp.labs, field)
+    observation_service.record_if_changed(user_id, measured, "profile")
     return _payload(user_id)
