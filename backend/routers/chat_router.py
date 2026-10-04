@@ -16,6 +16,7 @@ from backend.models.response_models import ChatResponse
 from backend.prompts.chat_prompt import CHAT_SYSTEM, build_chat_prompt
 from backend.rag.retriever import retrieve
 from backend.services import llm_service
+from backend.services.nutrition_service import targets_for_saved_profile
 from backend.services.health_warning_service import (
     build_safety_prefix,
     medication_warnings,
@@ -228,8 +229,8 @@ def _request_profile_updates(request: ChatRequest) -> dict:
         updates["health_profile"] = request.health_profile.model_dump()
     if request.preference_profile:
         updates["preference_profile"] = request.preference_profile.model_dump()
-    if request.daily_targets:
-        updates["daily_targets"] = request.daily_targets
+    # daily_targets from the client are not stored: targets are recomputed
+    # from the profile (nutrition_service.targets_for_saved_profile).
     if request.meal_plan:
         updates["meal_plan"] = request.meal_plan
     if request.grocery_list:
@@ -273,7 +274,7 @@ def _context_from_request(request: ChatRequest, user_id: str) -> dict:
     if profile_updates:
         saved_profile = storage.upsert_profile(user_id, profile_updates)
 
-    daily_targets = request.daily_targets or saved_profile.get("daily_targets")
+    daily_targets = targets_for_saved_profile(saved_profile) or saved_profile.get("daily_targets")
     consumed, remaining = _calculate_today_macros(adherence, daily_targets)
 
     include_meal_plan = bool(request.meal_plan) or _needs_context(request.message, MEAL_CONTEXT_KEYWORDS)

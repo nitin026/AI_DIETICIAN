@@ -130,6 +130,12 @@ function reportFailure(endpoint, err, { timeout, silent, retry, verb = 'Request'
   } else if (isNetwork) {
     message = `Could not reach the backend at ${BASE_URL}. Is it running? (uvicorn backend.main:app --port 8000)`;
     detail = endpoint;
+  } else if (err.status === 409 && safetyMessage(err.detail)) {
+    // The safety gate declined to produce a plan (e.g. weight loss under 18,
+    // diabetes in pregnancy). Show its explanation, not a generic failure.
+    variant = 'warning';
+    message = safetyMessage(err.detail);
+    detail = 'Please speak to a doctor or dietitian. Emergency: 112 · Ambulance: 108 · Tele-MANAS: 14416';
   } else if (err.status === 422) {
     variant = 'warning';
     message = `The ${label} request was rejected as invalid. Check the form values and try again.`;
@@ -143,11 +149,21 @@ function reportFailure(endpoint, err, { timeout, silent, retry, verb = 'Request'
 
   if (silent) return;
 
-  toast.error(message, {
+  (variant === 'warning' ? toast.warning : toast.error)(message, {
     detail,
     dedupeKey: `api:${endpoint}:${isAbort ? 'timeout' : err.status || 'network'}`,
     action: typeof retry === 'function' ? { label: 'Retry', onClick: retry } : undefined,
   });
+}
+
+function safetyMessage(body) {
+  try {
+    const parsed = typeof body === 'string' ? JSON.parse(body) : body;
+    const d = parsed && parsed.detail;
+    return d && d.code === 'safety_referral' ? String(d.message || '') : '';
+  } catch {
+    return '';
+  }
 }
 
 /** Turn a non-2xx response into a rich Error. */

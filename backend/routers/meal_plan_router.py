@@ -2,28 +2,49 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
+from loguru import logger
 
-from backend.agents.clinical_analyst import ClinicalAnalystAgent
 from backend.agents.meal_planner import MealPlannerAgent
 from backend.deps import assert_can_access, current_user_id
 from backend.models.request_models import MealPlanRequest
 from backend.models.response_models import MealPlanResponse
 from backend.services import job_service
+from backend.services.nutrition_service import compute_baseline_nutrients
 from backend.services.recipe_service import generate_recipe_steps
 
 router = APIRouter(dependencies=[Depends(current_user_id)])
-analyst = ClinicalAnalystAgent()
 planner = MealPlannerAgent()
 
 
-async def _resolve_targets(request: MealPlanRequest) -> dict:
-    if request.daily_targets:
-        return request.daily_targets
-    # Preferences were being dropped here, so a recomputed prescription treated
-    # every caller as diet-unspecified — and diet type is an input to the iron
-    # and zinc bioavailability factors and to B12 attainability.
-    nutrient_resp = await analyst.analyse(request.health_profile, request.preference_profile)
-    return nutrient_resp.daily_targets.model_dump()
+def _resolve_targets(request: MealPlanRequest) -> dict:
+    """
+    Targets are always computed here, from the profile, never taken from the
+    request. A client-supplied `daily_targets` used to be accepted as-is, so a
+    600 kcal plan went straight past the energy floor and the nutrient
+    ceilings. If the safety gate says no automated plan should be made (an
+    eating disorder, weight loss under 18, diabetes in pregnancy, an emergency
+    lab value), the request is refused with the gate's explanation.
+    """
+    baseline = compute_baseline_nutrients(request.health_profile, request.preference_profile)
+    safety = baseline["safety"]
+    if safety["action"] in ("refer", "emergency"):
+        findings = [f for f in safety["findings"] if f["action"] in ("refer", "emergency")]
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "safety_referral",
+                "message": findings[0]["message"] if findings else "A clinician should review this first.",
+                "safety": safety,
+            },
+        )
+    targets = baseline["daily_targets"]
+    supplied = request.daily_targets or {}
+    if supplied and abs(float(supplied.get("calories") or 0) - targets["calories"]) > 50:
+        logger.info(
+            "Ignored client-supplied daily_targets (calories {} vs computed {})",
+            supplied.get("calories"), targets["calories"],
+        )
+    return targets
 
 
 @router.post("", response_model=MealPlanResponse)
@@ -39,7 +60,7 @@ async def generate_meal_plan(
     POST /generate-meal-plan/async, which returns immediately with a job id.
     """
     del user_id  # identity enforced; the plan itself is derived from the body
-    targets = await _resolve_targets(request)
+    targets = _resolve_targets(request)
     return await planner.generate(
         health_profile=request.health_profile,
         preference_profile=request.preference_profile,
@@ -59,8 +80,11 @@ async def generate_meal_plan_async(
     "completed" (result attached) or "failed" (error attached).
     """
 
+    # Resolved before the job starts, so a safety refusal reaches the client
+    # as a 409 with its explanation rather than as an anonymous failed job.
+    targets = _resolve_targets(request)
+
     async def work(job) -> dict:
-        targets = await _resolve_targets(request)
         job.touch(progress={"stage": "generating", "day": 0, "of": 7, "percent": 5})
 
         def on_progress(done: int, total: int) -> None:

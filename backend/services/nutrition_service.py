@@ -641,3 +641,21 @@ def _mifflin(profile: HealthProfile, sex: str) -> float:
 def _icmr_who_fao_unu_bmr(profile: HealthProfile) -> float:
     gender = str(getattr(profile.gender, "value", profile.gender)).lower()
     return _icmr_bmr(profile.weight_kg, profile.age, gender)
+
+
+def targets_for_saved_profile(saved: dict | None) -> dict | None:
+    """
+    Recompute daily targets from a stored profile, or None if it is incomplete.
+
+    Callers must use this rather than targets supplied by a client: a
+    client-supplied 600 kcal "target" bypassed every floor and ceiling here.
+    """
+    if not saved or not isinstance(saved.get("health_profile"), dict):
+        return None
+    try:
+        health = HealthProfile(**saved["health_profile"])
+        prefs_raw = saved.get("preference_profile")
+        prefs = PreferenceProfile(**prefs_raw) if isinstance(prefs_raw, dict) else None
+    except Exception:  # noqa: BLE001 - an old or partial profile is "unknown", not an error
+        return None
+    return compute_baseline_nutrients(health, prefs)["daily_targets"]

@@ -329,3 +329,44 @@ def test_gut_diversity_with_no_meals_is_not_assessed(auth_user):
     body = client.get(f"/api/metabolic/gut-diversity/{user_id}", headers=headers).json()
     assert body["status"] == "not_assessed"
     assert body["unique_plants_count"] is None
+
+
+# ── Server-owned targets (1.10) ─────────────────────────────────────────────
+
+def _meal_plan_body(**health):
+    profile = dict(age=30, gender="male", height_cm=170, weight_kg=65,
+                   activity_level="moderately_active")
+    profile.update(health)
+    return {"health_profile": profile, "preference_profile": {"dietary_preference": "vegetarian"}}
+
+
+def test_meal_plan_refuses_when_the_safety_gate_refers(auth_user):
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    client = TestClient(app)
+    _, headers = auth_user(client)
+    body = _meal_plan_body(age=16, gender="female", height_cm=158, weight_kg=52, goal="lose_weight")
+    for path in ("/generate-meal-plan", "/generate-meal-plan/async"):
+        resp = client.post(path, json=body, headers=headers)
+        assert resp.status_code == 409, path
+        assert resp.json()["detail"]["code"] == "safety_referral"
+
+
+def test_client_supplied_targets_are_ignored(monkeypatch, auth_user):
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    from backend.routers import meal_plan_router
+
+    seen = {}
+
+    async def fake_generate(**kwargs):
+        seen.update(kwargs["daily_targets"])
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(meal_plan_router.planner, "generate", fake_generate)
+    client = TestClient(app, raise_server_exceptions=False)
+    _, headers = auth_user(client)
+    body = _meal_plan_body()
+    body["daily_targets"] = {"calories": 600, "protein_g": 10, "carbs_g": 50, "fat_g": 10}
+    client.post("/generate-meal-plan", json=body, headers=headers)
+    assert seen["calories"] > 1500
